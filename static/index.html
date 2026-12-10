@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Voice Agent - Phase 0</title>
+</head>
+<body>
+  <h1>Voice Agent - Phase 0</h1>
+  <button id="start">Start</button>
+  <p id="status"></p>
+  <video id="preview" autoplay muted playsinline width="640"></video>
+  <p>Reply: <span id="reply"></span></p>
+
+  <script>
+    const startBtn = document.getElementById("start");
+    const statusEl = document.getElementById("status");
+    const preview = document.getElementById("preview");
+    const replyEl = document.getElementById("reply");
+
+    startBtn.addEventListener("click", async () => {
+      startBtn.disabled = true;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: { width: 640 },
+        });
+        preview.srcObject = stream;
+        statusEl.textContent = "Camera and microphone on.";
+      } catch (err) {
+        statusEl.textContent = "Could not get camera/mic: " + err.message;
+      }
+
+      const ws = new WebSocket("ws://localhost:8000/ws");
+      ws.onopen = () => ws.send("hello");
+      ws.onmessage = (event) => {
+        replyEl.textContent = event.data;
+      };
+      ws.onerror = () => {
+        replyEl.textContent = "WebSocket error";
+      };
+    });
+  </script>
+</body>
+</html>
