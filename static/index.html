@@ -11,6 +11,9 @@
   <video id="preview" autoplay muted playsinline width="640"></video>
   <p>Reply: <span id="reply"></span></p>
   <p>Voice: <strong id="voice">-</strong></p>
+  <p>Hearing: <em id="live" style="color: gray"></em></p>
+  <h3>Transcript</h3>
+  <ol id="transcript"></ol>
   <ul id="events"></ul>
 
   <script>
@@ -20,6 +23,39 @@
     const replyEl = document.getElementById("reply");
     const voiceEl = document.getElementById("voice");
     const eventsEl = document.getElementById("events");
+    const liveEl = document.getElementById("live");
+    const transcriptEl = document.getElementById("transcript");
+    let lastFinalTurn = 0; // ignore live text for turns that are already final
+
+    // Every binary message starts with one "type byte" so the server can
+    // tell audio and camera frames apart on the same WebSocket.
+    const TYPE_AUDIO = 1;
+    const TYPE_VIDEO = 2;
+    const FRAME_WIDTH = 512;      // JPEG width in pixels
+    const FRAMES_PER_SECOND = 4;
+    const JPEG_QUALITY = 0.7;
+
+    function withTypeByte(type, arrayBuffer) {
+      const out = new Uint8Array(1 + arrayBuffer.byteLength);
+      out[0] = type;
+      out.set(new Uint8Array(arrayBuffer), 1);
+      return out.buffer;
+    }
+
+    function startFrameCapture(ws) {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN || !preview.videoWidth) return;
+        canvas.width = FRAME_WIDTH;
+        canvas.height = Math.round(FRAME_WIDTH * preview.videoHeight / preview.videoWidth);
+        ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(async (blob) => {
+          if (!blob || ws.readyState !== WebSocket.OPEN) return;
+          ws.send(withTypeByte(TYPE_VIDEO, await blob.arrayBuffer()));
+        }, "image/jpeg", JPEG_QUALITY);
+      }, 1000 / FRAMES_PER_SECOND);
+    }
 
     function addEvent(text) {
       const li = document.createElement("li");
@@ -62,10 +98,13 @@
         worklet.connect(audioCtx.destination); // outputs silence; keeps it running
 
         // Each message from the worklet is 512 samples of 16-bit PCM (32 ms).
+        // We add the audio type byte in front before sending.
         worklet.port.onmessage = (event) => {
-          if (ws.readyState === WebSocket.OPEN) ws.send(event.data);
+          if (ws.readyState === WebSocket.OPEN) ws.send(withTypeByte(TYPE_AUDIO, event.data));
         };
-        statusEl.textContent = "Streaming microphone audio to the server.";
+
+        startFrameCapture(ws);
+        statusEl.textContent = "Streaming microphone audio and camera frames to the server.";
       };
 
       ws.onmessage = (event) => {
@@ -78,6 +117,18 @@
           } else if (msg.type === "speech_end") {
             voiceEl.textContent = "silent";
             addEvent("speech_end (" + msg.duration_ms + " ms of speech)");
+          } else if (msg.type === "transcript") {
+            if (msg.final) {
+              lastFinalTurn = Math.max(lastFinalTurn, msg.turn);
+              liveEl.textContent = "";
+              if (msg.text) {
+                const li = document.createElement("li");
+                li.textContent = msg.text;
+                transcriptEl.appendChild(li);
+              }
+            } else if (msg.turn > lastFinalTurn) {
+              liveEl.textContent = msg.text; // live text while you are talking
+            }
           }
         } else {
           replyEl.textContent = event.data;
