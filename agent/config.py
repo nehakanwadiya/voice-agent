@@ -23,6 +23,18 @@ PREROLL_FRAMES = 10         # keep 320 ms from just before speech_start
 WHISPER_MODEL = "small.en"
 PARTIAL_EVERY_SAMPLES = SAMPLE_RATE   # live text after each 1 s of speech
 
+# Visual buffering (Phase 2)
+KEYFRAME_CHANGE = 6.0       # mean pixel difference (0-255, 32x32 grey) that makes a new keyframe
+SETTLE_DIFF = 2.5           # once still again, refresh a keyframe that differs by more than this
+STABLE_DIFF = 1.5           # two frames closer than this = the camera view is still
+BLUR_RATIO = 0.5           # sharper than half the recent median, or the frame is "blurry"
+BUFFER_SECONDS = 15         # keyframes older than this are forgotten
+SELECT_MAX = 3              # frames sent to the vision model per turn
+SELECT_MIN_DIFF = 12.0      # an extra frame must differ this much from the others (a moving head does not)
+SELECT_WIDTH = 448          # their width in pixels
+TOKEN_PATCH_PX = 32         # Qwen3-VL: about one token per 32x32 pixels (estimate)
+TURN_LOOKBACK_S = 1.0       # also consider frames from just before the turn
+
 # Transport: binary messages are [type: 1 byte][client time ms: float64][payload]
 TYPE_AUDIO = 1
 TYPE_VIDEO = 2

@@ -3,14 +3,18 @@
     receive_loop  (ingestion)  WebSocket -> audio queue / frame slot / control
     vad_loop      (inference)  audio queue -> turn events -> transcriber jobs
     Transcriber   (inference)  jobs -> text
+    vision_loop   (inference)  newest frame -> keyframe buffer
+    select_frames (inference)  end of turn -> up to 3 frames for the model
     sender_loop   (rendering)  out queue -> WebSocket -> page
-    summary_loop  (metrics)    transport statistics every few seconds
+    summary_loop  (metrics)    transport and vision statistics every few seconds
 
 No task waits on another directly: a slow transcription never stops audio
 from being received or the voice detector from running.
 """
 import asyncio
+import base64
 import json
+import os
 import struct
 import time
 from collections import deque
@@ -23,10 +27,14 @@ from .config import (FRAME_BYTES, FRAME_MS, FRAME_SAMPLES, HEADER_BYTES,
                      PREROLL_FRAMES, SUMMARY_EVERY_S, TYPE_AUDIO, TYPE_VIDEO)
 from .events import log_event
 from .frames import FrameStore
+from .keyframes import KeyframeBuffer
 from .stt import Transcriber
 from .vad import SileroVAD, TurnDetector
 
 LATEST_FRAME = LOG_DIR / "latest.jpg"
+TURN_FRAMES_DIR = LOG_DIR / "turns"
+# Set RECORD_FRAMES=1 to save every analysed frame for bench/frames_benchmark.py
+RECORD_FRAMES = os.environ.get("RECORD_FRAMES") == "1"
 
 
 class Session:
@@ -36,12 +44,20 @@ class Session:
         self.out_q = asyncio.Queue()       # dicts to send to the page
         self.frames = FrameStore()
         self.transcriber = Transcriber(self.out_q)
+        self.keyframes = KeyframeBuffer()
+        self.frame_ready = asyncio.Event()  # set when a new frame is in the slot
+        self.turn_tasks = set()             # running frame selections
+        self.session_id = time.strftime("%Y%m%d-%H%M%S")
+        self.record_dir = LOG_DIR / "recordings" / self.session_id if RECORD_FRAMES else None
 
-        # Transport statistics for the current summary window.
+        # Statistics for the current summary window.
         self.audio_msgs = 0
         self.audio_delays_ms = []          # browser send -> server receive
         self.max_audio_backlog = 0         # most audio messages waiting for VAD
+        self.last_audio_client_ms = None
+        self.max_audio_gap_ms = 0.0        # longest pause between audio messages
         self.client_stats = {}             # what the page reports in pings
+        self.analyse_ms = []               # time to analyse one frame
 
     # ------------------------------------------------------------ run ----
 
@@ -52,11 +68,12 @@ class Session:
             asyncio.create_task(self.transcriber.run()),
             asyncio.create_task(self.sender_loop()),
             asyncio.create_task(self.summary_loop()),
+            asyncio.create_task(self.vision_loop()),
         ]
         try:
             await self.receive_loop()
         finally:
-            for task in tasks:
+            for task in tasks + list(self.turn_tasks):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             log_event("disconnected")
@@ -90,9 +107,14 @@ class Session:
                 self.audio_msgs += 1
                 # Same machine, same clock: this is the real transport delay.
                 self.audio_delays_ms.append(time.time() * 1000 - client_ms)
+                if self.last_audio_client_ms is not None:
+                    gap = client_ms - self.last_audio_client_ms
+                    self.max_audio_gap_ms = max(self.max_audio_gap_ms, gap)
+                self.last_audio_client_ms = client_ms
                 self.audio_q.put_nowait((payload, now))
             elif kind == TYPE_VIDEO:
-                self.frames.put(payload)
+                self.frames.put(payload)   # replaces any frame not yet analysed
+                self.frame_ready.set()
 
     async def handle_control(self, msg: dict):
         kind = msg.get("type")
@@ -115,6 +137,7 @@ class Session:
         turn = 0
         new_samples = 0
         last_voice_t = 0.0
+        speech_start_t = 0.0
 
         while True:
             payload, _ = await self.audio_q.get()
@@ -130,7 +153,7 @@ class Session:
 
                 if event and event["type"] == "speech_start":
                     turn += 1
-                    last_voice_t = now
+                    last_voice_t = speech_start_t = now
                     turn_audio = list(preroll) + [frame]
                     new_samples = 0
                     log_event("speech_start", turn=turn)
@@ -158,9 +181,55 @@ class Session:
                     if event["type"] == "speech_end":
                         self.transcriber.request_final(
                             turn, np.concatenate(turn_audio), last_voice_t)
+                        task = asyncio.create_task(
+                            self.select_frames(turn, speech_start_t, last_voice_t))
+                        self.turn_tasks.add(task)
+                        task.add_done_callback(self.turn_tasks.discard)
 
                 else:  # silence between turns
                     preroll.append(frame)
+
+    async def vision_loop(self):
+        """Analyse the newest frame whenever one arrives.
+
+        If analysis falls behind, frames that arrived meanwhile were already
+        replaced in the one-slot FrameStore: stale frames are skipped, never
+        queued.
+        """
+        while True:
+            await self.frame_ready.wait()
+            self.frame_ready.clear()
+            jpeg, t = self.frames.latest, self.frames.latest_t
+            started = time.perf_counter()
+            result = await asyncio.to_thread(self.keyframes.add, jpeg, t)
+            self.analyse_ms.append((time.perf_counter() - started) * 1000)
+            if self.record_dir is not None:
+                await asyncio.to_thread(self._record, jpeg, t, result)
+
+    def _record(self, jpeg: bytes, t: float, result: str):
+        self.record_dir.mkdir(parents=True, exist_ok=True)
+        name = f"{t:.3f}.jpg"
+        (self.record_dir / name).write_bytes(jpeg)
+        with (self.record_dir / "index.jsonl").open("a") as f:
+            f.write(json.dumps({"t": t, "file": name, "live_result": result}) + "\n")
+
+    async def select_frames(self, turn: int, start_t: float, end_t: float):
+        """At the end of a turn, pick the frames the vision model will see."""
+        started = time.perf_counter()
+        frames, stats = await asyncio.to_thread(self.keyframes.select, start_t, end_t)
+        if not frames:
+            return
+        select_ms = round((time.perf_counter() - started) * 1000, 1)
+        log_event("frames_selected", turn=turn, select_ms=select_ms, **stats)
+
+        TURN_FRAMES_DIR.mkdir(parents=True, exist_ok=True)
+        images = []
+        for i, (_, jpeg) in enumerate(frames):
+            path = TURN_FRAMES_DIR / f"{self.session_id}_turn{turn}_{i + 1}.jpg"
+            await asyncio.to_thread(path.write_bytes, jpeg)
+            images.append("data:image/jpeg;base64," + base64.b64encode(jpeg).decode())
+        await self.out_q.put({"type": "turn_frames", "turn": turn,
+                              "images": images, "stats": stats})
 
     # ------------------------------------------------------ rendering ----
 
@@ -193,9 +262,23 @@ class Session:
                 audio_backlog_max=self.max_audio_backlog,
                 video_fps=round(frames / elapsed, 1),
                 video_avg_kb=round(frame_bytes / frames / 1024, 1) if frames else None,
+                audio_gap_ms_max=round(self.max_audio_gap_ms, 1),
                 rtt_ms=self.client_stats.get("rtt_ms"),
                 video_dropped_by_client=self.client_stats.get("dropped_frames"),
+                page_visible=self.client_stats.get("visible"),
+            )
+            counts = self.keyframes.take_counts()
+            log_event(
+                "vision_summary",
+                analysed=counts["analysed"],
+                stale_skipped=max(frames - counts["analysed"], 0),
+                blurry=counts["blurry"],
+                new_keyframes=counts["keyframes"],
+                keyframes_in_buffer=len(self.keyframes.keyframes),
+                analyse_ms_avg=round(float(np.mean(self.analyse_ms)), 1) if self.analyse_ms else None,
             )
             self.audio_msgs = 0
             self.audio_delays_ms = []
             self.max_audio_backlog = 0
+            self.max_audio_gap_ms = 0.0
+            self.analyse_ms = []
