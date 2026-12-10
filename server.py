@@ -8,15 +8,24 @@ from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from agent import stt
+from agent import llm, stt, tts
 from agent.config import STATIC_DIR
+from agent.events import log_event
 from agent.session import Session
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    stt.load_whisper()  # load and warm up the speech model before anyone connects
+    # Load and warm up every model before anyone connects.
+    stt.load_whisper()
+    tts.load_tts()
+    try:
+        await llm.load_vlm()
+    except Exception as err:
+        # Keep listening and transcribing, but say clearly why there are no answers.
+        log_event("vlm_unavailable", error=f"{type(err).__name__}: {err}")
     yield
+    await llm.stop_vlm()
 
 
 app = FastAPI(lifespan=lifespan)

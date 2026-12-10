@@ -1,0 +1,142 @@
+"""The vision-language model: Qwen3-VL on our own llama-server.
+
+Why this setup:
+- Windows Smart App Control blocks unsigned programs, so the llama.cpp
+  download cannot run. Ollama is signed and ships its own copy of
+  llama-server.exe, so we use that program.
+- Ollama itself always enlarges each picture to about 1 million pixels
+  (about 1,000 tokens), which is slow and fills the 6 GB graphics card.
+  Started by us, we choose the limits: a 448x336 frame stays about 150 tokens.
+- The model files are the ones `ollama pull` downloaded; we read Ollama's
+  manifest to find them. Ollama should not load the same model at the same time.
+
+The server talks the OpenAI chat format and streams the answer as it is written.
+It also reuses the cached start of the prompt (system prompt, history) between turns.
+"""
+import asyncio
+import base64
+import json
+import os
+import subprocess
+import time
+
+import httpx
+
+from .config import (LOG_DIR, OLLAMA_DIR, OLLAMA_MODELS, VLM_CONTEXT,
+                     VLM_IMAGE_MAX_TOKENS, VLM_IMAGE_MIN_TOKENS, VLM_MAX_TOKENS,
+                     VLM_MODEL, VLM_PORT, VLM_SAMPLING, VLM_URL)
+from .events import log_event
+
+available = False   # set by load_vlm(); without it the agent only listens
+_process = None
+
+
+def model_files(name: str):
+    """Find the model and its vision part (projector) that Ollama downloaded."""
+    model, _, tag = name.partition(":")
+    manifest = OLLAMA_MODELS / "manifests" / "registry.ollama.ai" / "library" / model / (tag or "latest")
+    if not manifest.exists():
+        raise RuntimeError(f"Model {name} is missing in {OLLAMA_MODELS}. Run: ollama pull {name}")
+    layers = {layer["mediaType"].rsplit(".", 1)[-1]: layer["digest"]
+              for layer in json.loads(manifest.read_text())["layers"]}
+    blob = lambda digest: OLLAMA_MODELS / "blobs" / digest.replace(":", "-")
+    return blob(layers["model"]), blob(layers["projector"])
+
+
+def server_command():
+    lib = OLLAMA_DIR / "lib" / "ollama"
+    exe = lib / "llama-server.exe"
+    if not exe.exists():
+        raise RuntimeError(f"{exe} not found. Install Ollama from https://ollama.com/download")
+    cuda = next((lib / d for d in ("cuda_v13", "cuda_v12") if (lib / d / "ggml-cuda.dll").exists()), None)
+    env = dict(os.environ)
+    if cuda:
+        env["PATH"] = f"{cuda};{lib};{env.get('PATH', '')}"
+        env["GGML_BACKEND_PATH"] = str(cuda / "ggml-cuda.dll")
+    model, projector = model_files(VLM_MODEL)
+    args = [str(exe), "--model", str(model), "--mmproj", str(projector),
+            "--host", "127.0.0.1", "--port", str(VLM_PORT),
+            "-c", str(VLM_CONTEXT), "-np", "1", "-ngl", "99", "--flash-attn", "on",
+            "--image-min-tokens", str(VLM_IMAGE_MIN_TOKENS),
+            "--image-max-tokens", str(VLM_IMAGE_MAX_TOKENS), "--no-webui"]
+    return args, env
+
+
+async def load_vlm():
+    """Start llama-server, wait until it is ready, and warm it up with a picture."""
+    global available, _process
+    args, env = server_command()
+    LOG_DIR.mkdir(exist_ok=True)
+    log = open(LOG_DIR / "llama-server.log", "w")
+    started = time.monotonic()
+    # A plain subprocess: uvicorn --reload on Windows uses an event loop that
+    # cannot start asyncio subprocesses.
+    _process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT)
+    async with httpx.AsyncClient(timeout=120) as client:
+        while True:
+            if _process.poll() is not None:
+                raise RuntimeError("llama-server stopped while loading; see logs/llama-server.log")
+            try:
+                if (await client.get(f"{VLM_URL}/health")).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            if time.monotonic() - started > 180:
+                raise RuntimeError("llama-server did not start in 3 minutes; see logs/llama-server.log")
+            await asyncio.sleep(0.5)
+        loaded_ms = round((time.monotonic() - started) * 1000)
+        warm = time.monotonic()
+        messages = build_messages("You are a helpful assistant.", [], "Say hi.", [warmup_jpeg()])
+        async for _ in stream_reply(client, messages):
+            pass
+    available = True
+    log_event("vlm_ready", model=VLM_MODEL, load_ms=loaded_ms,
+              warmup_ms=round((time.monotonic() - warm) * 1000))
+
+
+async def stop_vlm():
+    if _process and _process.poll() is None:
+        _process.terminate()
+        await asyncio.to_thread(_process.wait)
+
+
+def warmup_jpeg() -> bytes:
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (448, 336), (128, 128, 128)).save(out, "JPEG")
+    return out.getvalue()
+
+
+def build_messages(system: str, history: list, text: str, images: list) -> list:
+    """history: [(user_text, assistant_text)]; images: JPEG bytes, oldest first."""
+    messages = [{"role": "system", "content": system}]
+    for user_text, assistant_text in history:
+        messages.append({"role": "user", "content": user_text})
+        messages.append({"role": "assistant", "content": assistant_text})
+    content = [{"type": "image_url",
+                "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}
+               for jpeg in images]
+    content.append({"type": "text", "text": text})
+    messages.append({"role": "user", "content": content})
+    return messages
+
+
+async def stream_reply(client: httpx.AsyncClient, messages: list):
+    """Yield the answer piece by piece as the model writes it."""
+    body = {"messages": messages, "stream": True, "max_tokens": VLM_MAX_TOKENS,
+            "cache_prompt": True, **VLM_SAMPLING}
+    # Give up if the model goes silent for 8 s (better an error than a hang).
+    timeout = httpx.Timeout(10, read=8)
+    async with client.stream("POST", f"{VLM_URL}/v1/chat/completions", json=body, timeout=timeout) as response:
+        response.raise_for_status()
+        async for line in response.aiter_lines():
+            if not line.startswith("data: "):
+                continue
+            data = line[6:]
+            if data == "[DONE]":
+                return
+            choices = json.loads(data).get("choices") or [{}]
+            piece = choices[0].get("delta", {}).get("content")
+            if piece:
+                yield piece

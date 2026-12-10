@@ -25,9 +25,11 @@ from fastapi import WebSocket
 from .config import (FRAME_BYTES, FRAME_MS, FRAME_SAMPLES, HEADER_BYTES,
                      IDLE_TIMEOUT_S, LOG_DIR, PARTIAL_EVERY_SAMPLES,
                      PREROLL_FRAMES, SUMMARY_EVERY_S, TYPE_AUDIO, TYPE_VIDEO)
+from . import llm
 from .events import log_event
 from .frames import FrameStore
 from .keyframes import KeyframeBuffer
+from .responder import Responder
 from .stt import Transcriber
 from .vad import SileroVAD, TurnDetector
 
@@ -45,6 +47,7 @@ class Session:
         self.frames = FrameStore()
         self.transcriber = Transcriber(self.out_q)
         self.keyframes = KeyframeBuffer()
+        self.responder = Responder(self.out_q)
         self.frame_ready = asyncio.Event()  # set when a new frame is in the slot
         self.turn_tasks = set()             # running frame selections
         self.session_id = time.strftime("%Y%m%d-%H%M%S")
@@ -76,6 +79,7 @@ class Session:
             for task in tasks + list(self.turn_tasks):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self.responder.close()
             log_event("disconnected")
 
     # ------------------------------------------------------ ingestion ----
@@ -125,6 +129,11 @@ class Session:
         elif kind == "hello":
             log_event("client_hello", reconnects=msg.get("reconnects", 0),
                       reconnect_ms=msg.get("reconnect_ms"))
+        elif kind == "playback_started":
+            # The page started playing the answer. Same clock as t0 (one machine).
+            log_event("playback_started", turn=msg.get("turn"),
+                      received_after_t0_ms=round(msg["received_ms"] - msg["t0_ms"]),
+                      heard_after_t0_ms=round(msg["played_ms"] - msg["t0_ms"]))
 
     # ------------------------------------------------------ inference ----
 
@@ -136,7 +145,8 @@ class Session:
         turn_audio = []                         # every frame of the current turn
         turn = 0
         new_samples = 0
-        last_voice_t = 0.0
+        last_voice_t = 0.0                      # monotonic clock
+        last_voice_wall = 0.0                   # wall clock, to compare with the page
         speech_start_t = 0.0
 
         while True:
@@ -165,6 +175,7 @@ class Session:
                     new_samples += FRAME_SAMPLES
                     if detector.last_voice_frame == detector.frame:
                         last_voice_t = now
+                        last_voice_wall = time.time()
                     if new_samples >= PARTIAL_EVERY_SAMPLES and \
                             self.transcriber.request_partial(turn, np.concatenate(turn_audio)):
                         new_samples = 0
@@ -179,10 +190,9 @@ class Session:
                     await self.out_q.put({"type": event["type"], "turn": turn,
                                           "duration_ms": voiced_ms})
                     if event["type"] == "speech_end":
-                        self.transcriber.request_final(
-                            turn, np.concatenate(turn_audio), last_voice_t)
-                        task = asyncio.create_task(
-                            self.select_frames(turn, speech_start_t, last_voice_t))
+                        task = asyncio.create_task(self.handle_turn(
+                            turn, np.concatenate(turn_audio), speech_start_t,
+                            last_voice_t, last_voice_wall))
                         self.turn_tasks.add(task)
                         task.add_done_callback(self.turn_tasks.discard)
 
@@ -213,12 +223,33 @@ class Session:
         with (self.record_dir / "index.jsonl").open("a") as f:
             f.write(json.dumps({"t": t, "file": name, "live_result": result}) + "\n")
 
-    async def select_frames(self, turn: int, start_t: float, end_t: float):
+    async def handle_turn(self, turn, audio, start_t, t0, t0_wall):
+        """The user finished a turn: transcribe it, pick frames, then answer.
+
+        Transcription (GPU) and frame selection (CPU) run at the same time.
+        t0 is when the user really stopped speaking; every stage is timed from it.
+        """
+        text_future = self.transcriber.request_final(turn, audio, t0)
+        frames_task = asyncio.create_task(self.select_frames(turn, start_t, t0))
+        marks = {"end_of_turn_ms": round((time.monotonic() - t0) * 1000)}
+        text = await text_future
+        marks["stt_final_ms"] = round((time.monotonic() - t0) * 1000)
+        images = await frames_task
+        marks["frames_ready_ms"] = round((time.monotonic() - t0) * 1000)
+        if not text:
+            log_event("turn_skipped", turn=turn, reason="empty transcript")
+            return
+        if not llm.available:
+            log_event("turn_skipped", turn=turn, reason="vision model not available")
+            return
+        self.responder.start(turn, text, images, t0, t0_wall, marks)
+
+    async def select_frames(self, turn: int, start_t: float, end_t: float) -> list:
         """At the end of a turn, pick the frames the vision model will see."""
         started = time.perf_counter()
         frames, stats = await asyncio.to_thread(self.keyframes.select, start_t, end_t)
         if not frames:
-            return
+            return []
         select_ms = round((time.perf_counter() - started) * 1000, 1)
         log_event("frames_selected", turn=turn, select_ms=select_ms, **stats)
 
@@ -230,6 +261,7 @@ class Session:
             images.append("data:image/jpeg;base64," + base64.b64encode(jpeg).decode())
         await self.out_q.put({"type": "turn_frames", "turn": turn,
                               "images": images, "stats": stats})
+        return [jpeg for _, jpeg in frames]
 
     # ------------------------------------------------------ rendering ----
 
@@ -237,7 +269,10 @@ class Session:
         while True:
             msg = await self.out_q.get()
             try:
-                await self.ws.send_text(json.dumps(msg))
+                if isinstance(msg, bytes):
+                    await self.ws.send_bytes(msg)      # speech audio
+                else:
+                    await self.ws.send_text(json.dumps(msg))
             except Exception:
                 return  # the page has gone; receive_loop will notice and clean up
 

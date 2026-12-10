@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Voice Agent - Phase 2</title>
+  <title>Voice Agent - Phase 3</title>
 </head>
 <body>
-  <h1>Voice Agent - Phase 2</h1>
+  <h1>Voice Agent - Phase 3</h1>
   <button id="start">Start</button>
   <button id="drop" disabled>Drop connection (test)</button>
   <p id="status"></p>
@@ -19,8 +19,9 @@
   <video id="preview" autoplay muted playsinline width="640"></video>
   <p>Voice: <strong id="voice">-</strong></p>
   <p>Hearing: <em id="live" style="color: gray"></em></p>
-  <h3>Transcript</h3>
+  <h3>Conversation</h3>
   <ol id="transcript"></ol>
+  <p>Last answer timing: <span id="timing">-</span></p>
   <h3>Frames picked for each turn</h3>
   <div id="turnFrames"></div>
   <h3>Events</h3>
@@ -30,7 +31,9 @@
     // Binary messages: [type: 1 byte][send time, ms since 1970: float64][payload]
     const TYPE_AUDIO = 1;
     const TYPE_VIDEO = 2;
+    const TYPE_TTS_AUDIO = 3;          // server -> page: [3][time f64][turn u32][PCM 24 kHz]
     const HEADER_BYTES = 9;
+    const TTS_HEADER_BYTES = 13;
     const FRAME_WIDTH = 512;           // JPEG width in pixels
     const FRAMES_PER_SECOND = 4;
     const JPEG_QUALITY = 0.7;
@@ -51,6 +54,9 @@
     let rttMs = null;
     let droppedFrames = 0;
     let lastFinalTurn = 0;     // ignore live text for turns that are already final
+    let player = null;         // AudioWorkletNode that plays the agent's speech
+    let playCtx = null;
+    const answers = {};        // turn -> {t0_ms, received_ms, li}
 
     function addEvent(text) {
       const li = document.createElement("li");
@@ -102,7 +108,10 @@
         setTimeout(connect, delay);
       };
 
-      ws.onmessage = (event) => handleMessage(JSON.parse(event.data));
+      ws.onmessage = (event) => {
+        if (typeof event.data === "string") handleMessage(JSON.parse(event.data));
+        else handleSpeech(event.data);
+      };
     }
 
     // Heartbeat: ping every 2 s; if no pong for 6 s, close so we reconnect.
@@ -150,7 +159,54 @@
         }
       } else if (msg.type === "turn_frames") {
         showTurnFrames(msg);
+      } else if (msg.type === "response_start") {
+        const li = document.createElement("li");
+        li.style.color = "darkgreen";
+        li.textContent = "Agent: ";
+        $("transcript").appendChild(li);
+        answers[msg.turn] = { t0_ms: msg.t0_ms, received_ms: null, li };
+      } else if (msg.type === "reply_text") {
+        if (answers[msg.turn]) answers[msg.turn].li.textContent += msg.text;
+      } else if (msg.type === "response_done") {
+        // Show the final spoken reply (the server may have trimmed what was streamed).
+        if (answers[msg.turn]) answers[msg.turn].li.textContent = "Agent: " + msg.reply;
+        const t = msg.timings;
+        $("timing").textContent =
+          "speech end decided " + t.end_of_turn_ms + " ms, transcript " + t.stt_final_ms +
+          " ms, first word " + t.vlm_first_token_ms + " ms, first clause " + t.first_clause_ms +
+          " ms, first audio " + t.first_audio_ms + " ms (all after you stopped talking)";
       }
+    }
+
+    // A piece of the agent's speech: queue it for playback.
+    function handleSpeech(buffer) {
+      const view = new DataView(buffer);
+      if (view.getUint8(0) !== TYPE_TTS_AUDIO || !player) return;
+      const turn = view.getUint32(HEADER_BYTES, true);
+      const answer = answers[turn];
+      if (answer && answer.received_ms === null) answer.received_ms = Date.now();
+      const pcm = new Int16Array(buffer.slice(TTS_HEADER_BYTES));
+      const samples = new Float32Array(pcm.length);
+      for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / 32768;
+      player.port.postMessage({ cmd: "push", turn, samples }, [samples.buffer]);
+    }
+
+    async function startPlayer() {
+      playCtx = new AudioContext({ sampleRate: 24000 });
+      await playCtx.audioWorklet.addModule("/static/player-worklet.js");
+      player = new AudioWorkletNode(playCtx, "player-processor");
+      player.connect(playCtx.destination);
+      // The worklet says when an answer starts to sound: report it, so the
+      // server can log the time to first audio the user actually hears.
+      player.port.onmessage = (event) => {
+        const answer = answers[event.data.turn];
+        if (!answer || !isOpen()) return;
+        const latencyMs = (playCtx.outputLatency || playCtx.baseLatency || 0) * 1000;
+        ws.send(JSON.stringify({
+          type: "playback_started", turn: event.data.turn, t0_ms: answer.t0_ms,
+          received_ms: answer.received_ms, played_ms: Date.now() + latencyMs,
+        }));
+      };
     }
 
     // The frames the server picked for a turn, with the compute saving.
@@ -226,6 +282,7 @@
         return;
       }
       preview.srcObject = stream;
+      await startPlayer();
       connect();
       await startAudio(stream);
       startFrames();

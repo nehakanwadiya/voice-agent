@@ -35,9 +35,76 @@ SELECT_WIDTH = 448          # their width in pixels
 TOKEN_PATCH_PX = 32         # Qwen3-VL: about one token per 32x32 pixels (estimate)
 TURN_LOOKBACK_S = 1.0       # also consider frames from just before the turn
 
+# Vision-language model (Phase 3): Qwen3-VL, downloaded with Ollama, run by the
+# llama-server program that comes inside Ollama (signed, so Windows allows it).
+import os  # noqa: E402
+
+VLM_MODEL = os.environ.get("VLM_MODEL", "qwen3-vl:2b-instruct-q4_K_M")
+OLLAMA_DIR = Path(os.environ.get(
+    "OLLAMA_DIR", Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama"))
+
+
+def _ollama_models_dir() -> Path:
+    """Where `ollama pull` saved models. A terminal opened before OLLAMA_MODELS
+    was set does not see it, so also read the saved user setting directly."""
+    value = os.environ.get("OLLAMA_MODELS")
+    if not value and os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                value = winreg.QueryValueEx(key, "OLLAMA_MODELS")[0]
+        except OSError:
+            pass
+    return Path(value) if value else Path.home() / ".ollama" / "models"
+
+
+OLLAMA_MODELS = _ollama_models_dir()
+VLM_PORT = 8090
+VLM_URL = f"http://127.0.0.1:{VLM_PORT}"
+VLM_IMAGE_MIN_TOKENS = 64   # Ollama forces 1024 (it enlarges every picture); we keep pictures small
+VLM_IMAGE_MAX_TOKENS = 256
+VLM_CONTEXT = 2048          # system + 4 past turns + 3 pictures is about 1,000 tokens
+VLM_MAX_TOKENS = 70         # about 45 words, a hard cap behind MAX_SENTENCES
+# Qwen's recommended sampling for the instruct model. With a low temperature
+# and no presence penalty the 2B model kept repeating its previous answer.
+VLM_SAMPLING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}
+HISTORY_TURNS = 4           # earlier exchanges (text only) sent with each question
+MAX_SENTENCES = 2           # the spoken reply stops after this many sentences
+# Pictures go to the model only when the question is about what the camera
+# sees; otherwise the small model describes the picture whatever was said.
+VISUAL_WORDS = [
+    "see", "seeing", "look", "looking", "looks", "holding", "hold", "show", "showing",
+    "camera", "picture", "image", "photo", "this", "these", "those", "what is it", "what's it",
+    "color", "colour", "wearing", "wear", "shirt", "read", "written", "write",
+    "number", "how many", "count", "shape", "behind", "front", "background",
+    "describe", "which", "where", "room", "object", "thing", "hand", "hands",
+    "face", "hair", "glasses", "doing", "arrow", "pointing", "left", "circle", "square",
+]
+# Kept short on purpose: the 2B model copies long instructions word for word
+# (a longer persona made it repeat "I'm Nova, your voice assistant..." every turn).
+SYSTEM_PROMPT = (   # used when camera pictures are attached
+    "You are Nova, a voice assistant. The pictures show what the user's camera sees right now. "
+    "Describe only what is visible; never guess anyone's ethnicity, race, religion, gender, age or other personal traits. "
+    "Answer the user's last message in one or two short sentences, without lists or emojis."
+)
+SYSTEM_PROMPT_CHAT = (   # plain conversation, no pictures: don't mention images at all
+    "You are Nova, a friendly voice assistant. "
+    "Answer the user's last message in one or two short sentences, without lists or emojis."
+)
+
+# Text to speech (Phase 3): Kokoro-82M through ONNX Runtime
+KOKORO_MODEL = MODELS_DIR / "kokoro" / "kokoro-v1.0.onnx"
+KOKORO_VOICES = MODELS_DIR / "kokoro" / "voices-v1.0.bin"
+KOKORO_VOICE = "af_heart"
+TTS_SAMPLE_RATE = 24000
+TTS_CHUNK_MS = 40           # audio is streamed to the page in 40 ms pieces
+FIRST_CLAUSE_MIN_WORDS = 3 # speak the first clause as soon as it has this many words
+CLAUSE_MIN_WORDS = 10       # later clauses wait for a sentence end, or this many words
+
 # Transport: binary messages are [type: 1 byte][client time ms: float64][payload]
 TYPE_AUDIO = 1
 TYPE_VIDEO = 2
+TYPE_TTS_AUDIO = 3          # server -> page: [3][send time float64][turn uint32][16-bit PCM, 24 kHz]
 HEADER_BYTES = 9
 IDLE_TIMEOUT_S = 10         # close a connection that sends nothing for this long
 SUMMARY_EVERY_S = 5         # how often to log transport statistics

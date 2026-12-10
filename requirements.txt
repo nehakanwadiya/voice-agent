@@ -1,12 +1,19 @@
 fastapi==0.166.0
 uvicorn[standard]==0.56.0
 numpy==2.4.6
-onnxruntime==1.32.0
+# GPU build for Silero VAD and Kokoro TTS (1.23.x is the last line built for CUDA 12)
+onnxruntime-gpu==1.23.2
+# Phase 3: Kokoro text-to-speech and the HTTP client for Ollama
+kokoro-onnx==0.6.1
+httpx==0.29.0
 faster-whisper==1.2.1
 ctranslate2==4.9.2
 # CUDA 12 libraries for faster-whisper on the GPU (no separate CUDA install needed)
 nvidia-cublas-cu12==12.9.2.10
 nvidia-cudnn-cu12==9.29.0.40
+nvidia-cuda-runtime-cu12==12.9.79
+nvidia-cufft-cu12==11.4.1.4
+nvidia-curand-cu12==10.3.10.19
 # used by the test and benchmark scripts
 websockets==17.4
 pillow==13.0.0

@@ -49,6 +49,7 @@ def transcribe(audio: np.ndarray) -> str:
         beam_size=1,                       # fastest decoding
         without_timestamps=True,
         condition_on_previous_text=False,
+        hotwords="Nova",                   # the assistant's name (was heard as "Noah")
     )
     return "".join(s.text for s in segments).strip()
 
@@ -69,15 +70,18 @@ class Transcriber:
     def request_partial(self, turn: int, audio: np.ndarray) -> bool:
         if self.busy or not self.jobs.empty():
             return False
-        self.jobs.put_nowait(("partial", turn, audio, 0.0))
+        self.jobs.put_nowait(("partial", turn, audio, 0.0, None))
         return True
 
-    def request_final(self, turn: int, audio: np.ndarray, last_voice_t: float):
-        self.jobs.put_nowait(("final", turn, audio, last_voice_t))
+    def request_final(self, turn: int, audio: np.ndarray, last_voice_t: float) -> asyncio.Future:
+        """Queue the final transcription; the returned future gets the text."""
+        future = asyncio.get_running_loop().create_future()
+        self.jobs.put_nowait(("final", turn, audio, last_voice_t, future))
+        return future
 
     async def run(self):
         while True:
-            kind, turn, audio, last_voice_t = await self.jobs.get()
+            kind, turn, audio, last_voice_t, future = await self.jobs.get()
             self.busy = True
             try:
                 async with GPU_LOCK:
@@ -98,5 +102,7 @@ class Transcriber:
                 # How long after you really stopped talking the text was ready.
                 fields["ready_after_last_voice_ms"] = round((done - last_voice_t) * 1000)
             log_event("transcript" if final else "partial", **fields)
+            if future is not None and not future.done():
+                future.set_result(text)
             await self.out.put({"type": "transcript", "final": final,
                                 "turn": turn, "text": text})
