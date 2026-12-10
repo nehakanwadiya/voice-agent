@@ -1,0 +1,179 @@
+{
+  "speech": [
+    {
+      "condition": "clean",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 32,
+      "onset_ms_p90": 53,
+      "end_ms_p50": 287,
+      "end_ms_p90": 310,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "white 20 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 42,
+      "onset_ms_p90": 54,
+      "end_ms_p50": 288,
+      "end_ms_p90": 301,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "white 10 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 42,
+      "onset_ms_p90": 61,
+      "end_ms_p50": 282,
+      "end_ms_p90": 308,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "white 5 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 43,
+      "onset_ms_p90": 100,
+      "end_ms_p50": 279,
+      "end_ms_p90": 301,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "white 0 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 64,
+      "onset_ms_p90": 103,
+      "end_ms_p50": 251,
+      "end_ms_p90": 293,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "pink 20 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 42,
+      "onset_ms_p90": 54,
+      "end_ms_p50": 287,
+      "end_ms_p90": 301,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "pink 10 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 42,
+      "onset_ms_p90": 61,
+      "end_ms_p50": 286,
+      "end_ms_p90": 308,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "pink 5 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 52,
+      "onset_ms_p90": 83,
+      "end_ms_p50": 281,
+      "end_ms_p90": 311,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "pink 0 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 64,
+      "onset_ms_p90": 115,
+      "end_ms_p50": 287,
+      "end_ms_p90": 322,
+      "splits": 12,
+      "false_turns": 0
+    },
+    {
+      "condition": "clicks 10 dB",
+      "clips": 24,
+      "detected_pct": 100.0,
+      "onset_ms_p50": 42,
+      "onset_ms_p90": 54,
+      "end_ms_p50": 279,
+      "end_ms_p90": 298,
+      "splits": 12,
+      "false_turns": 0
+    }
+  ],
+  "noise_only": [
+    {
+      "noise": "white",
+      "level_dbfs": -40,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "white",
+      "level_dbfs": -30,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "white",
+      "level_dbfs": -20,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "pink",
+      "level_dbfs": -40,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "pink",
+      "level_dbfs": -30,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "pink",
+      "level_dbfs": -20,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "clicks",
+      "level_dbfs": -40,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "clicks",
+      "level_dbfs": -30,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    },
+    {
+      "noise": "clicks",
+      "level_dbfs": -20,
+      "raw_triggers_per_min": 0.0,
+      "false_turns_per_min_no_filter": 0.0,
+      "false_turns_per_min": 0.0
+    }
+  ]
+}

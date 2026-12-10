@@ -7,137 +7,212 @@
 <body>
   <h1>Voice Agent - Phase 1</h1>
   <button id="start">Start</button>
+  <button id="drop" disabled>Drop connection (test)</button>
   <p id="status"></p>
+  <p>
+    Connection: <strong id="conn">-</strong> |
+    Round trip: <span id="rtt">-</span> ms |
+    Reconnects: <span id="reconnects">0</span>
+    (last took <span id="reconnectMs">-</span> ms) |
+    Frames dropped: <span id="dropped">0</span>
+  </p>
   <video id="preview" autoplay muted playsinline width="640"></video>
-  <p>Reply: <span id="reply"></span></p>
   <p>Voice: <strong id="voice">-</strong></p>
   <p>Hearing: <em id="live" style="color: gray"></em></p>
   <h3>Transcript</h3>
   <ol id="transcript"></ol>
+  <h3>Events</h3>
   <ul id="events"></ul>
 
   <script>
-    const startBtn = document.getElementById("start");
-    const statusEl = document.getElementById("status");
-    const preview = document.getElementById("preview");
-    const replyEl = document.getElementById("reply");
-    const voiceEl = document.getElementById("voice");
-    const eventsEl = document.getElementById("events");
-    const liveEl = document.getElementById("live");
-    const transcriptEl = document.getElementById("transcript");
-    let lastFinalTurn = 0; // ignore live text for turns that are already final
-
-    // Every binary message starts with one "type byte" so the server can
-    // tell audio and camera frames apart on the same WebSocket.
+    // Binary messages: [type: 1 byte][send time, ms since 1970: float64][payload]
     const TYPE_AUDIO = 1;
     const TYPE_VIDEO = 2;
-    const FRAME_WIDTH = 512;      // JPEG width in pixels
+    const HEADER_BYTES = 9;
+    const FRAME_WIDTH = 512;           // JPEG width in pixels
     const FRAMES_PER_SECOND = 4;
     const JPEG_QUALITY = 0.7;
+    const MAX_BUFFERED_BYTES = 256 * 1024;  // if more is waiting to send, skip video
+    const PING_EVERY_MS = 2000;
+    const PONG_TIMEOUT_MS = 6000;      // no answer this long = connection is dead
+    const RECONNECT_DELAYS_MS = [0, 250, 500, 1000, 2000, 4000];  // first retry at once
 
-    function withTypeByte(type, arrayBuffer) {
-      const out = new Uint8Array(1 + arrayBuffer.byteLength);
-      out[0] = type;
-      out.set(new Uint8Array(arrayBuffer), 1);
-      return out.buffer;
-    }
+    const $ = (id) => document.getElementById(id);
+    const preview = $("preview");
 
-    function startFrameCapture(ws) {
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d");
-      setInterval(() => {
-        if (ws.readyState !== WebSocket.OPEN || !preview.videoWidth) return;
-        canvas.width = FRAME_WIDTH;
-        canvas.height = Math.round(FRAME_WIDTH * preview.videoHeight / preview.videoWidth);
-        ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(async (blob) => {
-          if (!blob || ws.readyState !== WebSocket.OPEN) return;
-          ws.send(withTypeByte(TYPE_VIDEO, await blob.arrayBuffer()));
-        }, "image/jpeg", JPEG_QUALITY);
-      }, 1000 / FRAMES_PER_SECOND);
-    }
+    let ws = null;
+    let reconnects = 0;
+    let lastReconnectMs = null;
+    let closedAt = null;       // when the connection dropped
+    let retry = 0;
+    let lastPongAt = 0;
+    let rttMs = null;
+    let droppedFrames = 0;
+    let lastFinalTurn = 0;     // ignore live text for turns that are already final
 
     function addEvent(text) {
       const li = document.createElement("li");
       li.textContent = new Date().toLocaleTimeString() + "  " + text;
-      eventsEl.prepend(li);
+      $("events").prepend(li);
+      while ($("events").children.length > 30) $("events").lastChild.remove();
     }
 
-    startBtn.addEventListener("click", async () => {
-      startBtn.disabled = true;
+    function packet(type, payload) {
+      const out = new Uint8Array(HEADER_BYTES + payload.byteLength);
+      const view = new DataView(out.buffer);
+      view.setUint8(0, type);
+      view.setFloat64(1, Date.now(), true);
+      out.set(new Uint8Array(payload), HEADER_BYTES);
+      return out.buffer;
+    }
 
+    function isOpen() {
+      return ws !== null && ws.readyState === WebSocket.OPEN;
+    }
+
+    // ------------------------------------------------ connection ----
+
+    function connect() {
+      $("conn").textContent = "connecting";
+      ws = new WebSocket("ws://localhost:8000/ws");
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = () => {
+        if (closedAt !== null) {
+          reconnects += 1;
+          lastReconnectMs = Math.round(performance.now() - closedAt);
+          $("reconnects").textContent = reconnects;
+          $("reconnectMs").textContent = lastReconnectMs;
+          addEvent("reconnected after " + lastReconnectMs + " ms");
+        }
+        closedAt = null;
+        retry = 0;
+        lastPongAt = performance.now();
+        $("conn").textContent = "open";
+        ws.send(JSON.stringify({ type: "hello", reconnects, reconnect_ms: lastReconnectMs }));
+      };
+
+      ws.onclose = () => {
+        if (closedAt === null) closedAt = performance.now();
+        $("conn").textContent = "reconnecting";
+        const delay = RECONNECT_DELAYS_MS[Math.min(retry, RECONNECT_DELAYS_MS.length - 1)];
+        retry += 1;
+        setTimeout(connect, delay);
+      };
+
+      ws.onmessage = (event) => handleMessage(JSON.parse(event.data));
+    }
+
+    // Heartbeat: ping every 2 s; if no pong for 6 s, close so we reconnect.
+    setInterval(() => {
+      if (!isOpen()) return;
+      if (performance.now() - lastPongAt > PONG_TIMEOUT_MS) {
+        addEvent("no pong for " + PONG_TIMEOUT_MS + " ms, reconnecting");
+        ws.close();
+        return;
+      }
+      ws.send(JSON.stringify({
+        type: "ping",
+        t: performance.now(),
+        stats: { rtt_ms: rttMs, dropped_frames: droppedFrames },
+      }));
+    }, PING_EVERY_MS);
+
+    function handleMessage(msg) {
+      if (msg.type === "pong") {
+        lastPongAt = performance.now();
+        rttMs = Math.round((lastPongAt - msg.t) * 10) / 10;
+        $("rtt").textContent = rttMs;
+      } else if (msg.type === "speech_start") {
+        $("voice").textContent = "speaking";
+        addEvent("speech_start (turn " + msg.turn + ")");
+      } else if (msg.type === "speech_end") {
+        $("voice").textContent = "silent";
+        addEvent("speech_end (" + msg.duration_ms + " ms of speech)");
+      } else if (msg.type === "speech_discarded") {
+        $("voice").textContent = "silent";
+        $("live").textContent = "";
+        addEvent("ignored a " + msg.duration_ms + " ms blip");
+      } else if (msg.type === "transcript") {
+        if (msg.final) {
+          lastFinalTurn = Math.max(lastFinalTurn, msg.turn);
+          $("live").textContent = "";
+          if (msg.text) {
+            const li = document.createElement("li");
+            li.textContent = msg.text;
+            $("transcript").appendChild(li);
+          }
+        } else if (msg.turn > lastFinalTurn) {
+          $("live").textContent = msg.text;
+        }
+      }
+    }
+
+    // --------------------------------------------- capture ----
+
+    async function startAudio(stream) {
+      // A 16 kHz audio context: the browser resamples the mic for us.
+      const audioCtx = new AudioContext({ sampleRate: 16000 });
+      await audioCtx.audioWorklet.addModule("/static/pcm-worklet.js");
+      const source = audioCtx.createMediaStreamSource(stream);
+      const worklet = new AudioWorkletNode(audioCtx, "pcm-processor");
+      source.connect(worklet);
+      worklet.connect(audioCtx.destination); // outputs silence; keeps it running
+      // Each message is 512 samples of 16-bit PCM (32 ms). While the
+      // connection is down, audio is skipped: old speech is no use later.
+      worklet.port.onmessage = (event) => {
+        if (isOpen()) ws.send(packet(TYPE_AUDIO, event.data));
+      };
+    }
+
+    function startFrames() {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      setInterval(() => {
+        if (!isOpen() || !preview.videoWidth) return;
+        // Backpressure: if the socket is still sending earlier data, skip this
+        // frame rather than let video delay the audio.
+        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+          droppedFrames += 1;
+          $("dropped").textContent = droppedFrames;
+          return;
+        }
+        canvas.width = FRAME_WIDTH;
+        canvas.height = Math.round(FRAME_WIDTH * preview.videoHeight / preview.videoWidth);
+        ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(async (blob) => {
+          if (blob && isOpen()) ws.send(packet(TYPE_VIDEO, await blob.arrayBuffer()));
+        }, "image/jpeg", JPEG_QUALITY);
+      }, 1000 / FRAMES_PER_SECOND);
+    }
+
+    $("start").addEventListener("click", async () => {
+      $("start").disabled = true;
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           video: { width: 640 },
         });
-        preview.srcObject = stream;
-        statusEl.textContent = "Camera and microphone on.";
       } catch (err) {
-        statusEl.textContent = "Could not get camera/mic: " + err.message;
+        $("status").textContent = "Could not get camera/mic: " + err.message;
+        $("start").disabled = false;
         return;
       }
+      preview.srcObject = stream;
+      connect();
+      await startAudio(stream);
+      startFrames();
+      $("drop").disabled = false;
+      $("status").textContent = "Streaming microphone audio and camera frames.";
+    });
 
-      const ws = new WebSocket("ws://localhost:8000/ws");
-      ws.binaryType = "arraybuffer";
-
-      ws.onopen = async () => {
-        ws.send("hello");
-
-        // A 16 kHz audio context: the browser resamples the mic for us.
-        const audioCtx = new AudioContext({ sampleRate: 16000 });
-        await audioCtx.audioWorklet.addModule("/static/pcm-worklet.js");
-        const source = audioCtx.createMediaStreamSource(stream);
-        const worklet = new AudioWorkletNode(audioCtx, "pcm-processor");
-        source.connect(worklet);
-        worklet.connect(audioCtx.destination); // outputs silence; keeps it running
-
-        // Each message from the worklet is 512 samples of 16-bit PCM (32 ms).
-        // We add the audio type byte in front before sending.
-        worklet.port.onmessage = (event) => {
-          if (ws.readyState === WebSocket.OPEN) ws.send(withTypeByte(TYPE_AUDIO, event.data));
-        };
-
-        startFrameCapture(ws);
-        statusEl.textContent = "Streaming microphone audio and camera frames to the server.";
-      };
-
-      ws.onmessage = (event) => {
-        if (typeof event.data !== "string") return;
-        if (event.data.startsWith("{")) {
-          const msg = JSON.parse(event.data);
-          if (msg.type === "speech_start") {
-            voiceEl.textContent = "speaking";
-            addEvent("speech_start");
-          } else if (msg.type === "speech_end") {
-            voiceEl.textContent = "silent";
-            addEvent("speech_end (" + msg.duration_ms + " ms of speech)");
-          } else if (msg.type === "transcript") {
-            if (msg.final) {
-              lastFinalTurn = Math.max(lastFinalTurn, msg.turn);
-              liveEl.textContent = "";
-              if (msg.text) {
-                const li = document.createElement("li");
-                li.textContent = msg.text;
-                transcriptEl.appendChild(li);
-              }
-            } else if (msg.turn > lastFinalTurn) {
-              liveEl.textContent = msg.text; // live text while you are talking
-            }
-          }
-        } else {
-          replyEl.textContent = event.data;
-        }
-      };
-
-      ws.onerror = () => {
-        statusEl.textContent = "WebSocket error";
-      };
+    // Test button: close the connection on purpose to watch it reconnect.
+    $("drop").addEventListener("click", () => {
+      if (isOpen()) {
+        addEvent("dropping the connection on purpose");
+        ws.close();
+      }
     });
   </script>
 </body>

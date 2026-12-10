@@ -1,0 +1,11 @@
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+numpy==2.4.6
+onnxruntime==1.32.0
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+# CUDA 12 libraries for faster-whisper on the GPU (no separate CUDA install needed)
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40
+# used by the test and benchmark scripts
+websockets==17.4
