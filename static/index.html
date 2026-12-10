@@ -2,25 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Voice Agent - Phase 0</title>
+  <title>Voice Agent - Phase 1</title>
 </head>
 <body>
-  <h1>Voice Agent - Phase 0</h1>
+  <h1>Voice Agent - Phase 1</h1>
   <button id="start">Start</button>
   <p id="status"></p>
   <video id="preview" autoplay muted playsinline width="640"></video>
   <p>Reply: <span id="reply"></span></p>
+  <p>Voice: <strong id="voice">-</strong></p>
+  <ul id="events"></ul>
 
   <script>
     const startBtn = document.getElementById("start");
     const statusEl = document.getElementById("status");
     const preview = document.getElementById("preview");
     const replyEl = document.getElementById("reply");
+    const voiceEl = document.getElementById("voice");
+    const eventsEl = document.getElementById("events");
+
+    function addEvent(text) {
+      const li = document.createElement("li");
+      li.textContent = new Date().toLocaleTimeString() + "  " + text;
+      eventsEl.prepend(li);
+    }
 
     startBtn.addEventListener("click", async () => {
       startBtn.disabled = true;
+
+      let stream;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
@@ -32,15 +44,48 @@
         statusEl.textContent = "Camera and microphone on.";
       } catch (err) {
         statusEl.textContent = "Could not get camera/mic: " + err.message;
+        return;
       }
 
       const ws = new WebSocket("ws://localhost:8000/ws");
-      ws.onopen = () => ws.send("hello");
-      ws.onmessage = (event) => {
-        replyEl.textContent = event.data;
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = async () => {
+        ws.send("hello");
+
+        // A 16 kHz audio context: the browser resamples the mic for us.
+        const audioCtx = new AudioContext({ sampleRate: 16000 });
+        await audioCtx.audioWorklet.addModule("/static/pcm-worklet.js");
+        const source = audioCtx.createMediaStreamSource(stream);
+        const worklet = new AudioWorkletNode(audioCtx, "pcm-processor");
+        source.connect(worklet);
+        worklet.connect(audioCtx.destination); // outputs silence; keeps it running
+
+        // Each message from the worklet is 512 samples of 16-bit PCM (32 ms).
+        worklet.port.onmessage = (event) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(event.data);
+        };
+        statusEl.textContent = "Streaming microphone audio to the server.";
       };
+
+      ws.onmessage = (event) => {
+        if (typeof event.data !== "string") return;
+        if (event.data.startsWith("{")) {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "speech_start") {
+            voiceEl.textContent = "speaking";
+            addEvent("speech_start");
+          } else if (msg.type === "speech_end") {
+            voiceEl.textContent = "silent";
+            addEvent("speech_end (" + msg.duration_ms + " ms of speech)");
+          }
+        } else {
+          replyEl.textContent = event.data;
+        }
+      };
+
       ws.onerror = () => {
-        replyEl.textContent = "WebSocket error";
+        statusEl.textContent = "WebSocket error";
       };
     });
   </script>
