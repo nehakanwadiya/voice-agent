@@ -98,9 +98,35 @@ Switches (environment variables): `WHISPER_MODEL=small.en` (more robust in loud
 noise, +0.12 s), `TTS_VOICE=kokoro` (Kokoro-82M on the GPU, more natural, +0.3 s),
 `VLM_MODEL`, `BARGE_IN_FRAMES`.
 
-## Setup (Windows, one command)
+## Hardware: what runs where
 
-Needs Python 3.11, an NVIDIA GPU driver, and [Ollama](https://ollama.com/download).
+Echo checks the computer when it starts and picks the best mode by itself
+(`FORCE_CPU=1` forces the CPU mode for testing).
+
+| Computer | Speech to text | Vision model | First sound after you stop |
+|---|---|---|---|
+| NVIDIA GPU, 6 GB or more | Whisper base.en on the GPU | on the GPU | **about 0.3 to 0.4 s** (measured, RTX 3050 laptop) |
+| Apple Silicon Mac (M1 or newer) | Whisper on the CPU | on the GPU (Metal) | not measured; expected around 1 s |
+| Any other laptop or PC, CPU only | Whisper tiny.en on the CPU | on the CPU, smaller pictures | **about 5 s** (measured on a Ryzen 5 with the GPU switched off) |
+
+Answers are the same in every mode (100% on the picture tests in GPU and CPU mode);
+only the speed changes. At least 8 GB of RAM and about 4 GB of free disk are needed.
+
+## Option A: Docker (any computer, easiest)
+
+Needs only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```
+docker compose --profile cpu up --build      # any laptop or PC
+docker compose --profile gpu up --build      # NVIDIA GPU (needs the NVIDIA container toolkit)
+```
+
+Then open http://localhost:8000. The first start downloads about 2 GB of models
+(kept in a Docker volume for the next start).
+
+## Option B: Windows, one command
+
+Needs Python 3.11, [Ollama](https://ollama.com/download), and an NVIDIA GPU driver if you have an NVIDIA GPU.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -109,6 +135,18 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 This creates `.venv`, installs the packages (CUDA libraries included, no CUDA
 toolkit needed), downloads Silero VAD and the Piper voice, and pulls the Qwen3-VL
 model with Ollama. Whisper downloads on the first start.
+
+## Option C: macOS or Linux
+
+Needs Python 3.11 and [Ollama](https://ollama.com/download) (for the model files).
+On a Mac the script also installs `llama-server` with Homebrew; on Linux, install
+it from the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases)
+or set `LLAMA_SERVER` to its path.
+
+```
+bash setup.sh
+.venv/bin/python -m uvicorn server:app
+```
 
 ## Run
 
@@ -167,8 +205,9 @@ bench/                 benchmarks and their results
 
 ## Limits
 
-- Tested on Windows with an NVIDIA GPU. Without a GPU, whisper falls back to the
-  CPU, but the vision model would be too slow for real time.
+- The 0.5 s target is met only with an NVIDIA GPU. CPU-only computers work,
+  with about 5 s before Echo starts answering. Mac and Linux setup were written
+  but only Windows was tested directly.
 - Camera use is decided by a word list. A small sentence-embedding classifier
   would be the next step.
 - English only.

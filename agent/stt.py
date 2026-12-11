@@ -18,20 +18,23 @@ from faster_whisper import WhisperModel
 
 from .config import MODELS_DIR, SAMPLE_RATE, WHISPER_MODEL
 from .events import log_event
+from .hardware import accelerator
 
 _model = None
 
 
 def load_whisper():
-    """Load the model on the GPU (or the CPU if that fails) and warm it up."""
+    """Load the model on an NVIDIA GPU if there is one, else the CPU, and warm it up."""
     global _model
     root = str(MODELS_DIR / "whisper")
     try:
+        if accelerator() != "cuda":
+            raise RuntimeError("no NVIDIA GPU")
         _model = WhisperModel(WHISPER_MODEL, device="cuda",
                               compute_type="float16", download_root=root)   # 20 ms faster than int8_float16
         device = "cuda"
     except Exception as err:
-        print(f"GPU load failed ({err}); using the CPU instead")
+        print(f"Speech to text on the CPU ({err})")
         _model = WhisperModel(WHISPER_MODEL, device="cpu",
                               compute_type="int8", download_root=root)
         device = "cpu"

@@ -17,8 +17,11 @@ import asyncio
 import base64
 import json
 import os
+import shutil
 import subprocess
 import time
+
+from pathlib import Path
 
 import httpx
 
@@ -26,6 +29,7 @@ from .config import (LOG_DIR, OLLAMA_DIR, OLLAMA_MODELS, VLM_CONTEXT,
                      VLM_IMAGE_MAX_TOKENS, VLM_IMAGE_MIN_TOKENS, VLM_MAX_TOKENS,
                      VLM_MODEL, VLM_PORT, VLM_RESTART_TRIES, VLM_SAMPLING)
 from .events import log_event
+from .hardware import accelerator
 
 available = False   # set by load_vlm(); without it the agent only listens
 _process = None
@@ -54,49 +58,71 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def find_llama_server():
+    """llama-server: LLAMA_SERVER if set, else the copy inside Ollama (Windows),
+    else one on the PATH (macOS: brew install llama.cpp; Linux: a llama.cpp release)."""
+    if os.environ.get("LLAMA_SERVER"):
+        return Path(os.environ["LLAMA_SERVER"])
+    bundled = OLLAMA_DIR / "lib" / "ollama" / "llama-server.exe"
+    if bundled.exists():
+        return bundled
+    found = shutil.which("llama-server")
+    if found:
+        return Path(found)
+    raise RuntimeError("llama-server not found. Windows: install Ollama (https://ollama.com/download). "
+                       "macOS: brew install llama.cpp. Linux: see README, or set LLAMA_SERVER.")
+
+
 def server_command(port: int):
-    lib = OLLAMA_DIR / "lib" / "ollama"
-    exe = lib / "llama-server.exe"
-    if not exe.exists():
-        raise RuntimeError(f"{exe} not found. Install Ollama from https://ollama.com/download")
-    cuda = next((lib / d for d in ("cuda_v13", "cuda_v12") if (lib / d / "ggml-cuda.dll").exists()), None)
+    exe = find_llama_server()
+    lib = exe.parent
     env = dict(os.environ)
-    if cuda:
+    device = accelerator()
+    cuda = next((lib / d for d in ("cuda_v13", "cuda_v12") if (lib / d / "ggml-cuda.dll").exists()), None)
+    if cuda and device == "cuda":
         env["PATH"] = f"{cuda};{lib};{env.get('PATH', '')}"
         env["GGML_BACKEND_PATH"] = str(cuda / "ggml-cuda.dll")
     model, projector = model_files(VLM_MODEL)
+    gpu_layers = "0" if device == "cpu" else "99"
     args = [str(exe), "--model", str(model), "--mmproj", str(projector),
             "--host", "127.0.0.1", "--port", str(port),
-            "-c", str(VLM_CONTEXT), "-np", "1", "-ngl", "99", "--flash-attn", "on",
+            "-c", str(VLM_CONTEXT), "-np", "1", "-ngl", gpu_layers, "--flash-attn", "on",
             "--image-min-tokens", str(VLM_IMAGE_MIN_TOKENS),
             "--image-max-tokens", str(VLM_IMAGE_MAX_TOKENS), "--no-webui"]
     return args, env
 
 
 async def load_vlm():
-    """Start llama-server, wait until it is ready, and warm it up with a picture."""
+    """Start llama-server, wait until it is ready, and warm it up with a picture.
+
+    With VLM_URL set (Docker), a llama-server that runs elsewhere is used instead.
+    """
     global available, _process, _url, _watchdog
-    port = VLM_PORT or free_port()
-    _url = f"http://127.0.0.1:{port}"
-    args, env = server_command(port)
-    LOG_DIR.mkdir(exist_ok=True)
-    log = open(LOG_DIR / "llama-server.log", "w")
+    external = os.environ.get("VLM_URL")
     started = time.monotonic()
-    # A plain subprocess: uvicorn --reload on Windows uses an event loop that
-    # cannot start asyncio subprocesses.
-    _process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT)
-    _die_with_us(_process)
+    if external:
+        port, _url, limit = None, external.rstrip("/"), 1800   # it may still be downloading the model
+    else:
+        port = VLM_PORT or free_port()
+        _url, limit = f"http://127.0.0.1:{port}", 180
+        args, env = server_command(port)
+        LOG_DIR.mkdir(exist_ok=True)
+        log = open(LOG_DIR / "llama-server.log", "w")
+        # A plain subprocess: uvicorn --reload on Windows uses an event loop that
+        # cannot start asyncio subprocesses.
+        _process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT)
+        _die_with_us(_process)
     async with httpx.AsyncClient(timeout=120) as client:
         while True:
-            if _process.poll() is not None:
+            if _process is not None and _process.poll() is not None:
                 raise RuntimeError("llama-server stopped while loading; see logs/llama-server.log")
             try:
                 if (await client.get(f"{_url}/health")).status_code == 200:
                     break
             except httpx.HTTPError:
                 pass
-            if time.monotonic() - started > 180:
-                raise RuntimeError("llama-server did not start in 3 minutes; see logs/llama-server.log")
+            if time.monotonic() - started > limit:
+                raise RuntimeError(f"llama-server at {_url} was not ready in {limit // 60} minutes")
             await asyncio.sleep(0.5)
         loaded_ms = round((time.monotonic() - started) * 1000)
         warm = time.monotonic()
@@ -104,9 +130,9 @@ async def load_vlm():
         async for _ in stream_reply(client, messages):
             pass
     available = True
-    log_event("vlm_ready", model=VLM_MODEL, port=port, load_ms=loaded_ms,
+    log_event("vlm_ready", model=VLM_MODEL, device=accelerator(), port=port, load_ms=loaded_ms,
               warmup_ms=round((time.monotonic() - warm) * 1000))
-    if _watchdog is None:
+    if _watchdog is None and not external:
         _watchdog = asyncio.create_task(_watch())
 
 

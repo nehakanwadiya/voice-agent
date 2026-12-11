@@ -1,0 +1,66 @@
+# Run Echo with Docker on any computer:
+#   CPU only (any laptop, slower):   docker compose --profile cpu up --build
+#   NVIDIA GPU (fast):               docker compose --profile gpu up --build
+# Then open http://localhost:8000. The first start downloads about 2 GB of models.
+
+x-llm: &llm
+  # Qwen3-VL 2B, the same model as the local setup, from Hugging Face
+  command: >-
+    -hf Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M
+    --host 0.0.0.0 --port 8080 -c 4096 -np 1
+    --image-min-tokens 64 --image-max-tokens 128 --no-webui
+  environment:
+    LLAMA_CACHE: /models
+  volumes:
+    - models:/models
+
+x-echo: &echo
+  ports:
+    - "8000:8000"
+  environment:
+    VLM_URL: http://llm:8080
+  volumes:
+    - models:/app/models/whisper
+    - ./logs:/app/logs
+
+services:
+  llm-cpu:
+    <<: *llm
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: [cpu]
+    networks: {default: {aliases: [llm]}}
+
+  echo-cpu:
+    <<: *echo
+    build: {context: ., args: {GPU: "0"}}
+    image: echo-voice:cpu
+    profiles: [cpu]
+    depends_on: [llm-cpu]
+
+  llm-gpu:
+    <<: *llm
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    command: >-
+      -hf Qwen/Qwen3-VL-2B-Instruct-GGUF:Q4_K_M
+      --host 0.0.0.0 --port 8080 -c 4096 -np 1 -ngl 99
+      --image-min-tokens 64 --image-max-tokens 256 --no-webui
+    profiles: [gpu]
+    networks: {default: {aliases: [llm]}}
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+  echo-gpu:
+    <<: *echo
+    build: {context: ., args: {GPU: "1"}}
+    image: echo-voice:gpu
+    profiles: [gpu]
+    depends_on: [llm-gpu]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+volumes:
+  models:

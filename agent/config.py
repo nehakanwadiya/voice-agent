@@ -2,6 +2,10 @@
 import os
 from pathlib import Path
 
+from .hardware import accelerator
+
+ON_CPU = accelerator() == "cpu"   # no NVIDIA or Apple GPU: lighter settings below
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 MODELS_DIR = BASE_DIR / "models"
@@ -25,7 +29,7 @@ PREROLL_FRAMES = 10         # keep 320 ms from just before speech_start
 # Speech to text
 # base.en: 0.10 s per question vs 0.22 s for small.en, same text on clean speech,
 # 4 of 32 differ with loud noise (5 dB). WHISPER_MODEL=small.en for the careful one.
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "base.en")
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "tiny.en" if ON_CPU else "base.en")   # tiny.en: ~4x faster on a CPU
 PARTIAL_EVERY_SAMPLES = SAMPLE_RATE   # live text after each 1 s of speech
 
 # Visual buffering (Phase 2)
@@ -68,7 +72,7 @@ OLLAMA_MODELS = _ollama_models_dir()
 VLM_PORT = int(os.environ.get("VLM_PORT", 0))
 VLM_RESTART_TRIES = 3       # restarts if the model server stops by itself
 VLM_IMAGE_MIN_TOKENS = 64   # Ollama forces 1024 (it enlarges every picture); we keep pictures small
-VLM_IMAGE_MAX_TOKENS = 256
+VLM_IMAGE_MAX_TOKENS = 128 if ON_CPU else 256   # a CPU reads pictures slowly
 VLM_CONTEXT = 4096          # system + 8 past turns (some long, like recipes) + 3 pictures
 VLM_MAX_TOKENS = 260        # about 170 words: room for a whole recipe; short answers stop by themselves
 # Qwen's recommended sampling for the instruct model. With a low temperature
