@@ -172,3 +172,7 @@ bench/                 benchmarks and their results
 - Camera use is decided by a word list. A small sentence-embedding classifier
   would be the next step.
 - English only.
+
+---
+
+Built with the assistance of [Claude Code](https://claude.com/claude-code).
