@@ -3,7 +3,10 @@ uvicorn[standard]==0.56.0
 numpy==2.4.6
 # GPU build for Silero VAD and Kokoro TTS (1.23.x is the last line built for CUDA 12)
 onnxruntime-gpu==1.23.2
-# Phase 3: Kokoro text-to-speech and the HTTP client for Ollama
+# Text to speech: Piper voices (default) are run directly with onnxruntime
+phonemizer==3.6.0
+espeakng-loader==0.2.4
+# Kokoro, the optional second voice (TTS_VOICE=kokoro), and the HTTP client
 kokoro-onnx==0.6.1
 onnx==1.19.1              # one-time edit of the Kokoro model (agent/kokoro_gpu.py)
 httpx==0.29.0

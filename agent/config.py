@@ -63,8 +63,10 @@ def _ollama_models_dir() -> Path:
 
 
 OLLAMA_MODELS = _ollama_models_dir()
-VLM_PORT = 8090
-VLM_URL = f"http://127.0.0.1:{VLM_PORT}"
+# 0 = any free port, so each running agent owns its own model server
+# (two agents sharing port 8090 once left one answering through the other's).
+VLM_PORT = int(os.environ.get("VLM_PORT", 0))
+VLM_RESTART_TRIES = 3       # restarts if the model server stops by itself
 VLM_IMAGE_MIN_TOKENS = 64   # Ollama forces 1024 (it enlarges every picture); we keep pictures small
 VLM_IMAGE_MAX_TOKENS = 256
 VLM_CONTEXT = 4096          # system + 8 past turns (some long, like recipes) + 3 pictures

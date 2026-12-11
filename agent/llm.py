@@ -24,11 +24,14 @@ import httpx
 
 from .config import (LOG_DIR, OLLAMA_DIR, OLLAMA_MODELS, VLM_CONTEXT,
                      VLM_IMAGE_MAX_TOKENS, VLM_IMAGE_MIN_TOKENS, VLM_MAX_TOKENS,
-                     VLM_MODEL, VLM_PORT, VLM_SAMPLING, VLM_URL)
+                     VLM_MODEL, VLM_PORT, VLM_RESTART_TRIES, VLM_SAMPLING)
 from .events import log_event
 
 available = False   # set by load_vlm(); without it the agent only listens
 _process = None
+_url = None         # http://127.0.0.1:<port> of our own llama-server
+_watchdog = None    # task that restarts llama-server if it stops
+_stopping = False
 
 
 def model_files(name: str):
@@ -43,7 +46,15 @@ def model_files(name: str):
     return blob(layers["model"]), blob(layers["projector"])
 
 
-def server_command():
+def free_port() -> int:
+    """A port nobody listens on right now."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def server_command(port: int):
     lib = OLLAMA_DIR / "lib" / "ollama"
     exe = lib / "llama-server.exe"
     if not exe.exists():
@@ -55,7 +66,7 @@ def server_command():
         env["GGML_BACKEND_PATH"] = str(cuda / "ggml-cuda.dll")
     model, projector = model_files(VLM_MODEL)
     args = [str(exe), "--model", str(model), "--mmproj", str(projector),
-            "--host", "127.0.0.1", "--port", str(VLM_PORT),
+            "--host", "127.0.0.1", "--port", str(port),
             "-c", str(VLM_CONTEXT), "-np", "1", "-ngl", "99", "--flash-attn", "on",
             "--image-min-tokens", str(VLM_IMAGE_MIN_TOKENS),
             "--image-max-tokens", str(VLM_IMAGE_MAX_TOKENS), "--no-webui"]
@@ -64,8 +75,10 @@ def server_command():
 
 async def load_vlm():
     """Start llama-server, wait until it is ready, and warm it up with a picture."""
-    global available, _process
-    args, env = server_command()
+    global available, _process, _url, _watchdog
+    port = VLM_PORT or free_port()
+    _url = f"http://127.0.0.1:{port}"
+    args, env = server_command(port)
     LOG_DIR.mkdir(exist_ok=True)
     log = open(LOG_DIR / "llama-server.log", "w")
     started = time.monotonic()
@@ -78,7 +91,7 @@ async def load_vlm():
             if _process.poll() is not None:
                 raise RuntimeError("llama-server stopped while loading; see logs/llama-server.log")
             try:
-                if (await client.get(f"{VLM_URL}/health")).status_code == 200:
+                if (await client.get(f"{_url}/health")).status_code == 200:
                     break
             except httpx.HTTPError:
                 pass
@@ -91,8 +104,33 @@ async def load_vlm():
         async for _ in stream_reply(client, messages):
             pass
     available = True
-    log_event("vlm_ready", model=VLM_MODEL, load_ms=loaded_ms,
+    log_event("vlm_ready", model=VLM_MODEL, port=port, load_ms=loaded_ms,
               warmup_ms=round((time.monotonic() - warm) * 1000))
+    if _watchdog is None:
+        _watchdog = asyncio.create_task(_watch())
+
+
+async def _watch():
+    """Restart llama-server if it stops by itself (a crash, or someone closing it).
+
+    While it restarts the agent keeps listening and says it has no answer;
+    after VLM_RESTART_TRIES failed restarts in a row it gives up.
+    """
+    global available
+    failures = 0
+    while not _stopping and failures < VLM_RESTART_TRIES:
+        await asyncio.sleep(2)
+        if _stopping or _process is None or _process.poll() is None:
+            continue
+        available = False
+        log_event("vlm_died", exit_code=_process.returncode)
+        try:
+            await load_vlm()
+            failures = 0
+        except Exception as err:
+            failures += 1
+            log_event("vlm_restart_failed", attempt=failures, error=f"{type(err).__name__}: {err}")
+            await asyncio.sleep(5)
 
 
 _job = None
@@ -147,6 +185,10 @@ def _die_with_us(process):
 
 
 async def stop_vlm():
+    global _stopping
+    _stopping = True
+    if _watchdog:
+        _watchdog.cancel()
     if _process and _process.poll() is None:
         _process.terminate()
         await asyncio.to_thread(_process.wait)
@@ -180,7 +222,7 @@ async def stream_reply(client: httpx.AsyncClient, messages: list):
             "cache_prompt": True, **VLM_SAMPLING}
     # Give up if the model goes silent for 8 s (better an error than a hang).
     timeout = httpx.Timeout(10, read=8)
-    async with client.stream("POST", f"{VLM_URL}/v1/chat/completions", json=body, timeout=timeout) as response:
+    async with client.stream("POST", f"{_url}/v1/chat/completions", json=body, timeout=timeout) as response:
         response.raise_for_status()
         async for line in response.aiter_lines():
             if not line.startswith("data: "):
@@ -205,7 +247,7 @@ async def prefill(client: httpx.AsyncClient, messages: list) -> int:
     body = {"messages": messages, "stream": False, "max_tokens": 1,
             "cache_prompt": True, **VLM_SAMPLING}
     started = time.monotonic()
-    response = await client.post(f"{VLM_URL}/v1/chat/completions", json=body,
+    response = await client.post(f"{_url}/v1/chat/completions", json=body,
                                  timeout=httpx.Timeout(10, read=8))
     response.raise_for_status()
     return round((time.monotonic() - started) * 1000)
