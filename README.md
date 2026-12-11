@@ -17,6 +17,8 @@ Measured on a Lenovo LOQ laptop: RTX 3050 6 GB, Ryzen 5 7235HS, 24 GB RAM, Windo
 
 ## How it works
 
+![How Echo works](docs/architecture.png)
+
 ```
  Browser                                   Server (FastAPI, one asyncio loop per connection)
  ─────────                                 ──────────────────────────────────────────────────
