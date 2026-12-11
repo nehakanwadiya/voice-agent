@@ -5,6 +5,7 @@ numpy==2.4.6
 onnxruntime-gpu==1.23.2
 # Phase 3: Kokoro text-to-speech and the HTTP client for Ollama
 kokoro-onnx==0.6.1
+onnx==1.19.1              # one-time edit of the Kokoro model (agent/kokoro_gpu.py)
 httpx==0.29.0
 faster-whisper==1.2.1
 ctranslate2==4.9.2

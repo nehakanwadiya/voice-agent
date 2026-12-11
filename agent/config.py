@@ -1,4 +1,5 @@
 """All tunable numbers in one place."""
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -16,7 +17,9 @@ FRAME_BYTES = FRAME_SAMPLES * 2     # 16-bit samples
 SPEECH_THRESHOLD = 0.5      # probability above this = speech
 SILENCE_THRESHOLD = 0.35    # probability below this = silence
 END_SILENCE_MS = 200        # this much silence ends the turn
-MIN_SPEECH_MS = 250         # shorter turns are blips (clicks, breaths): ignored
+# Voiced 32 ms windows before talking over Echo stops her (1 = fastest, 2 ignores single clicks)
+BARGE_IN_FRAMES = int(os.environ.get("BARGE_IN_FRAMES", 2))
+MIN_SPEECH_MS = 250        # shorter turns are blips (clicks, breaths): ignored
 PREROLL_FRAMES = 10         # keep 320 ms from just before speech_start
 
 # Speech to text
@@ -37,7 +40,6 @@ TURN_LOOKBACK_S = 1.0       # also consider frames from just before the turn
 
 # Vision-language model (Phase 3): Qwen3-VL, downloaded with Ollama, run by the
 # llama-server program that comes inside Ollama (signed, so Windows allows it).
-import os  # noqa: E402
 
 VLM_MODEL = os.environ.get("VLM_MODEL", "qwen3-vl:2b-instruct-q4_K_M")
 OLLAMA_DIR = Path(os.environ.get(
@@ -63,13 +65,13 @@ VLM_PORT = 8090
 VLM_URL = f"http://127.0.0.1:{VLM_PORT}"
 VLM_IMAGE_MIN_TOKENS = 64   # Ollama forces 1024 (it enlarges every picture); we keep pictures small
 VLM_IMAGE_MAX_TOKENS = 256
-VLM_CONTEXT = 2048          # system + 4 past turns + 3 pictures is about 1,000 tokens
-VLM_MAX_TOKENS = 70         # about 45 words, a hard cap behind MAX_SENTENCES
+VLM_CONTEXT = 4096          # system + 8 past turns (some long, like recipes) + 3 pictures
+VLM_MAX_TOKENS = 260        # about 170 words: room for a whole recipe; short answers stop by themselves
 # Qwen's recommended sampling for the instruct model. With a low temperature
 # and no presence penalty the 2B model kept repeating its previous answer.
 VLM_SAMPLING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}
-HISTORY_TURNS = 4           # earlier exchanges (text only) sent with each question
-MAX_SENTENCES = 2           # the spoken reply stops after this many sentences
+HISTORY_TURNS = 8           # earlier exchanges (text only) sent with each question
+MAX_SENTENCES = 10          # safety cap; the prompt asks for short answers unless more is wanted
 # Pictures go to the model only when the question is about what the camera
 # sees; otherwise the small model describes the picture whatever was said.
 VISUAL_WORDS = [
@@ -79,26 +81,41 @@ VISUAL_WORDS = [
     "number", "how many", "count", "shape", "behind", "front", "background",
     "describe", "which", "where", "room", "object", "thing", "hand", "hands",
     "face", "hair", "glasses", "doing", "arrow", "pointing", "left", "circle", "square",
+    # body parts: "what is on my head?" is about the picture
+    "head", "ear", "ears", "eye", "eyes", "nose", "mouth", "neck", "arm", "arms",
+    "finger", "fingers", "nail", "nails", "wrist", "shoulder", "lap", "desk", "table", "wall",
 ]
 # Kept short on purpose: the 2B model copies long instructions word for word
-# (a longer persona made it repeat "I'm Nova, your voice assistant..." every turn).
+# (a longer persona made it repeat "I'm Echo, your voice assistant..." every turn).
 SYSTEM_PROMPT = (   # used when camera pictures are attached
-    "You are Nova, a voice assistant. The pictures show what the user's camera sees right now. "
+    "Your name is Echo; you are a voice assistant. The pictures show what the user's camera sees right now. "
     "Describe only what is visible; never guess anyone's ethnicity, race, religion, gender, age or other personal traits. "
-    "Answer the user's last message in one or two short sentences, without lists or emojis."
+    "Answer the user's last message in one or two short spoken sentences, plain words only."
 )
 SYSTEM_PROMPT_CHAT = (   # plain conversation, no pictures: don't mention images at all
-    "You are Nova, a friendly voice assistant. "
-    "Answer the user's last message in one or two short sentences, without lists or emojis."
+    "Your name is Echo (a real name you are happy to give); you are a friendly AI voice assistant helping the user. You have no body, "
+    "so you never eat, feel hungry or do things in the real world; the user is the one who does. "
+    "You have no internet, so you cannot look up news, weather, scores or anything recent: "
+    "say so instead of guessing, and never invent facts, dates or events. "
+    "Use the earlier conversation only when the user's last message continues it, "
+    "and never repeat an earlier answer. "
+    "Answer the user's last message in one or two short spoken sentences, plain words only, "
+    "no lists, symbols or emojis. When the user asks for a recipe, steps or an explanation, "
+    "give the whole answer at once in short spoken sentences, without an introduction."
 )
 
 # Text to speech (Phase 3): Kokoro-82M through ONNX Runtime
 KOKORO_MODEL = MODELS_DIR / "kokoro" / "kokoro-v1.0.onnx"
 KOKORO_VOICES = MODELS_DIR / "kokoro" / "voices-v1.0.bin"
 KOKORO_VOICE = "af_heart"
+# Which voice speaks: a Piper voice from models/piper (default en_US-lessac-medium,
+# CPU, 0.13 s per phrase) or TTS_VOICE=kokoro (GPU, 0.39 s per phrase).
+TTS_VOICE = os.environ.get("TTS_VOICE", "en_US-lessac-medium")
+PIPER_DIR = MODELS_DIR / "piper"
 TTS_SAMPLE_RATE = 24000
 TTS_CHUNK_MS = 40           # audio is streamed to the page in 40 ms pieces
 FIRST_CLAUSE_MIN_WORDS = 3 # speak the first clause as soon as it has this many words
+FIRST_CLAUSE_MAX_WORDS = 5 # ...and cut it here at the latest: the voice needs ~15 ms per word
 CLAUSE_MIN_WORDS = 10       # later clauses wait for a sentence end, or this many words
 
 # Transport: binary messages are [type: 1 byte][client time ms: float64][payload]

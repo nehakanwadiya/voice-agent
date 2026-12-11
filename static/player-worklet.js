@@ -18,14 +18,22 @@ class PlayerProcessor extends AudioWorkletProcessor {
           this.turn = msg.turn;
         }
         this.queue.push(msg.samples);
-      } else if (msg.cmd === "flush") {   // stop at once (used for barge-in later)
-        this.queue = [];
-        this.offset = 0;
+      } else if (msg.cmd === "flush") {   // barge-in: stop at once
+        this.flushRequested = true;
       }
     };
   }
 
   process(inputs, outputs) {
+    if (this.flushRequested) {
+      // Applied here, inside the audio thread, so the very next 128-sample
+      // block (5 ms) is already silent; then confirm to the page.
+      this.flushRequested = false;
+      const wasPlaying = this.queue.length > 0;
+      this.queue = [];
+      this.offset = 0;
+      this.port.postMessage({ event: "flushed", wasPlaying });
+    }
     const out = outputs[0][0];
     let i = 0;
     while (i < out.length && this.queue.length) {

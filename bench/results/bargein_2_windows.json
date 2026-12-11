@@ -1,0 +1,182 @@
+[
+  {
+    "interrupt_after_ms": 963,
+    "server_onset_ms": 1796930596242.8845,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 69,
+    "leaked_packets": 0,
+    "picture": "square colour"
+  },
+  {
+    "interrupt_after_ms": 608,
+    "server_onset_ms": 1796930607221.539,
+    "was_playing": true,
+    "detected_ms": 27,
+    "stop_ms": 54,
+    "leaked_packets": 0,
+    "picture": "count circles"
+  },
+  {
+    "interrupt_after_ms": 1108,
+    "server_onset_ms": 1796930617808.8064,
+    "was_playing": true,
+    "detected_ms": 54,
+    "stop_ms": 102,
+    "leaked_packets": 0,
+    "picture": "read word"
+  },
+  {
+    "interrupt_after_ms": 398,
+    "server_onset_ms": 1796930628332.2703,
+    "was_playing": true,
+    "detected_ms": 59,
+    "stop_ms": 94,
+    "leaked_packets": 0,
+    "picture": "shape"
+  },
+  {
+    "interrupt_after_ms": 448,
+    "server_onset_ms": 1796930639015.3955,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 69,
+    "leaked_packets": 0,
+    "picture": "read number"
+  },
+  {
+    "interrupt_after_ms": 1397,
+    "server_onset_ms": 1796930650539.1548,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 68,
+    "leaked_packets": 0,
+    "picture": "arrow direction"
+  },
+  {
+    "interrupt_after_ms": 492,
+    "server_onset_ms": 1796930660751.099,
+    "was_playing": true,
+    "detected_ms": 53,
+    "stop_ms": 60,
+    "leaked_packets": 0,
+    "picture": "circle colour"
+  },
+  {
+    "interrupt_after_ms": 1048,
+    "server_onset_ms": 1796930673331.3203,
+    "was_playing": true,
+    "detected_ms": 30,
+    "stop_ms": 88,
+    "leaked_packets": 0,
+    "picture": "left shape"
+  },
+  {
+    "interrupt_after_ms": 1493,
+    "server_onset_ms": 1796930685138.8765,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 85,
+    "leaked_packets": 0,
+    "picture": "square colour"
+  },
+  {
+    "interrupt_after_ms": 418,
+    "server_onset_ms": 1796930695923.2551,
+    "was_playing": true,
+    "detected_ms": 26,
+    "stop_ms": 86,
+    "leaked_packets": 0,
+    "picture": "count circles"
+  },
+  {
+    "interrupt_after_ms": 1339,
+    "server_onset_ms": 1796930706700.1345,
+    "was_playing": true,
+    "detected_ms": 23,
+    "stop_ms": 88,
+    "leaked_packets": 0,
+    "picture": "read word"
+  },
+  {
+    "interrupt_after_ms": 739,
+    "server_onset_ms": 1796930717933.1807,
+    "was_playing": true,
+    "detected_ms": 59,
+    "stop_ms": 94,
+    "leaked_packets": 0,
+    "picture": "shape"
+  },
+  {
+    "interrupt_after_ms": 376,
+    "server_onset_ms": 1796930728515.3005,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 42,
+    "leaked_packets": 0,
+    "picture": "read number"
+  },
+  {
+    "interrupt_after_ms": 476,
+    "server_onset_ms": 1796930738508.603,
+    "was_playing": true,
+    "detected_ms": 5,
+    "stop_ms": 69,
+    "leaked_packets": 0,
+    "picture": "arrow direction"
+  },
+  {
+    "interrupt_after_ms": 1188,
+    "server_onset_ms": 1796930749402.7188,
+    "was_playing": true,
+    "detected_ms": 54,
+    "stop_ms": 98,
+    "leaked_packets": 0,
+    "picture": "circle colour"
+  },
+  {
+    "interrupt_after_ms": 1156,
+    "server_onset_ms": 1796930761565.8108,
+    "was_playing": true,
+    "detected_ms": 59,
+    "stop_ms": 93,
+    "leaked_packets": 0,
+    "picture": "left shape"
+  },
+  {
+    "interrupt_after_ms": 443,
+    "server_onset_ms": 1796930772469.4353,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 40,
+    "leaked_packets": 0,
+    "picture": "square colour"
+  },
+  {
+    "interrupt_after_ms": 792,
+    "server_onset_ms": 1796930784169.573,
+    "was_playing": true,
+    "detected_ms": 35,
+    "stop_ms": 69,
+    "leaked_packets": 0,
+    "picture": "count circles"
+  },
+  {
+    "interrupt_after_ms": 485,
+    "server_onset_ms": 1796930794381.5398,
+    "was_playing": true,
+    "detected_ms": 53,
+    "stop_ms": 88,
+    "leaked_packets": 0,
+    "picture": "read word"
+  },
+  {
+    "interrupt_after_ms": 1428,
+    "server_onset_ms": 1796930806185.7822,
+    "was_playing": true,
+    "detected_ms": 58,
+    "stop_ms": 92,
+    "leaked_packets": 0,
+    "picture": "shape"
+  }
+]

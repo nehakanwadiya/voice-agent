@@ -2,30 +2,197 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Voice Agent - Phase 3</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo - Voice Agent</title>
+  <!-- Free Google fonts; without internet the page falls back to Georgia and system sans. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800;900&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --olive: #6B8E5A;   /* you */
+      --choco: #5B3A2E;   /* text, strings at rest */
+      --beige: #EADCC8;   /* background */
+      --rust:  #B85E2E;   /* Echo */
+      --paper: #F4EADB;   /* cards, a lighter beige */
+      --line:  rgba(91, 58, 46, 0.16);
+      --serif: "Playfair Display", Georgia, "Times New Roman", serif;
+      --sans:  "DM Sans", "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--beige); color: var(--choco);
+      font-family: var(--sans); font-size: 15px; line-height: 1.5;
+    }
+    .page { max-width: 1240px; margin: 0 auto; padding: 28px 32px 48px; }
+
+    header { position: relative; text-align: center; padding-top: 8px; }
+    header .pill { position: absolute; top: 8px; right: 0; }
+    @media (max-width: 700px) { header .pill { position: static; margin-top: 14px; } }
+    h1 { font-family: var(--serif); font-weight: 800; font-size: 76px; line-height: 1; margin: 0; letter-spacing: -1px; }
+    .tagline { margin: 12px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 4px; text-transform: uppercase; opacity: 0.8; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px;
+      border: 1px solid var(--line); border-radius: 999px; background: var(--paper);
+      font-size: 13px; font-weight: 500;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #b9a58f; }
+    .dot.open { background: var(--olive); }
+    .dot.reconnecting, .dot.connecting { background: var(--rust); }
+
+    .stage { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 24px; margin-top: 30px; align-items: start; }
+    @media (max-width: 960px) { .stage { grid-template-columns: 1fr; } }
+
+    .card { background: var(--paper); border: 1px solid var(--line); border-radius: 22px; }
+
+    /* The echo strings */
+    .strings-card { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+    #strings { display: block; width: 100%; height: 250px; }
+    .state {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 0 28px 24px;
+    }
+    #stateText { font-family: var(--serif); font-size: 21px; font-weight: 700; white-space: nowrap; }
+    .state { flex-wrap: wrap; row-gap: 6px; }
+    .legend { display: flex; gap: 18px; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }
+    .legend span::before {
+      content: ""; display: inline-block; width: 18px; height: 3px; border-radius: 2px;
+      margin-right: 7px; vertical-align: middle; background: var(--c);
+    }
+    #live { min-height: 24px; padding: 0 28px; margin: -10px 0 18px; font-style: italic; opacity: 0.75; }
+
+    .start-overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; background: rgba(244, 234, 219, 0.72);
+      backdrop-filter: blur(2px); transition: opacity 0.4s;
+    }
+    .start-overlay.hidden { opacity: 0; pointer-events: none; }
+    .start-overlay p { margin: 0; font-size: 14px; opacity: 0.8; }
+    button {
+      font-family: var(--sans); font-size: 15px; font-weight: 600; cursor: pointer;
+      border-radius: 999px; padding: 12px 30px; border: none;
+      background: var(--rust); color: var(--paper); transition: transform 0.1s, opacity 0.2s;
+    }
+    button:hover:not(:disabled) { transform: translateY(-1px); }
+    button:disabled { opacity: 0.5; cursor: default; }
+    button.ghost {
+      background: transparent; color: var(--choco); border: 1px solid var(--line);
+      padding: 7px 16px; font-size: 13px; font-weight: 500;
+    }
+    #status { font-size: 13px; color: var(--rust); min-height: 20px; margin: 0; }
+
+    /* Right column */
+    .side { display: flex; flex-direction: column; gap: 20px; }
+    .camera { padding: 12px; }
+    #preview { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: var(--choco); transform: scaleX(-1); }
+    .label { font-size: 11px; font-weight: 600; letter-spacing: 2.5px; text-transform: uppercase; opacity: 0.7; margin: 0 0 10px; }
+    .metrics { padding: 18px 20px; }
+    .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .chip { background: var(--beige); border-radius: 12px; padding: 10px 12px; }
+    .chip b { display: block; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.1; }
+    .chip small { font-size: 11px; letter-spacing: 0.5px; opacity: 0.75; }
+    .chip.main { grid-column: span 2; background: var(--choco); color: var(--paper); }
+    .chip.main.good b { color: #cfe3c2; }
+    .net { margin-top: 14px; font-size: 12.5px; opacity: 0.85; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    .net strong { font-weight: 600; }
+
+    /* Conversation */
+    .talk { margin-top: 28px; padding: 22px 26px; }
+    .talk h2, details summary { font-family: var(--serif); font-size: 28px; font-weight: 700; margin: 0 0 14px; }
+    #transcript { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow-y: auto; }
+    #transcript li { max-width: 78%; padding: 10px 16px; border-radius: 18px; }
+    #transcript li.you { align-self: flex-end; background: var(--olive); color: var(--paper); border-bottom-right-radius: 6px; }
+    #transcript li.echo { align-self: flex-start; background: var(--beige); border-bottom-left-radius: 6px; }
+    #transcript li.echo::before {
+      content: "Echo"; display: block; font-family: var(--serif); font-weight: 700; font-size: 13px; color: var(--rust);
+    }
+    #transcript li .cut { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--rust); margin-left: 6px; }
+    .empty { opacity: 0.6; font-style: italic; }
+
+    /* Under the hood */
+    details { margin-top: 28px; padding: 18px 26px; }
+    details summary { cursor: pointer; margin: 0; font-size: 20px; }
+    details[open] summary { margin-bottom: 14px; }
+    .hood { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    @media (max-width: 960px) { .hood { grid-template-columns: 1fr; } }
+    #turnFrames p { font-size: 13px; margin: 0 0 6px; }
+    #turnFrames img { width: 150px; border-radius: 10px; margin: 0 6px 12px 0; }
+    #events { list-style: none; padding: 0; margin: 0; font-size: 12.5px; font-family: ui-monospace, Consolas, monospace; max-height: 300px; overflow-y: auto; }
+    #events li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+    footer { margin-top: 26px; font-size: 12px; opacity: 0.6; text-align: center; }
+  </style>
 </head>
 <body>
-  <h1>Voice Agent - Phase 3</h1>
-  <button id="start">Start</button>
-  <button id="drop" disabled>Drop connection (test)</button>
-  <p id="status"></p>
-  <p>
-    Connection: <strong id="conn">-</strong> |
-    Round trip: <span id="rtt">-</span> ms |
-    Reconnects: <span id="reconnects">0</span>
-    (last took <span id="reconnectMs">-</span> ms) |
-    Frames dropped: <span id="dropped">0</span>
-  </p>
-  <video id="preview" autoplay muted playsinline width="640"></video>
-  <p>Voice: <strong id="voice">-</strong></p>
-  <p>Hearing: <em id="live" style="color: gray"></em></p>
-  <h3>Conversation</h3>
-  <ol id="transcript"></ol>
-  <p>Last answer timing: <span id="timing">-</span></p>
-  <h3>Frames picked for each turn</h3>
-  <div id="turnFrames"></div>
-  <h3>Events</h3>
-  <ul id="events"></ul>
+<div class="page">
+  <header>
+    <div>
+      <h1>Echo</h1>
+      <p class="tagline">Sees &middot; Listens &middot; Speaks &mdash; in real time</p>
+    </div>
+    <span class="pill"><span class="dot" id="connDot"></span>Connection: <strong id="conn">-</strong></span>
+  </header>
+
+  <section class="stage">
+    <div class="card camera">
+      <video id="preview" autoplay muted playsinline></video>
+    </div>
+    <aside class="side">
+    <div class="card strings-card">
+      <canvas id="strings" aria-label="Sound strings that move when you or Echo speak"></canvas>
+      <p id="live"></p>
+      <div class="state">
+        <span id="stateText">Ready when you are</span>
+        <span class="legend">
+          <span style="--c: var(--olive)">You</span>
+          <span style="--c: var(--rust)">Echo</span>
+        </span>
+      </div>
+      <div class="start-overlay" id="overlay">
+        <button id="start">Start talking</button>
+        <p>Echo needs your microphone and camera.</p>
+        <p id="status"></p>
+      </div>
+    </div>
+
+      <div class="card metrics">
+        <p class="label">Last answer, after you stopped</p>
+        <div class="chips" id="timing">
+          <div class="chip main"><b id="tFirstAudio">-</b><small>first sound (target under 500 ms)</small></div>
+          <div class="chip"><b id="tTranscript">-</b><small>transcript</small></div>
+          <div class="chip"><b id="tFirstWord">-</b><small>first word</small></div>
+          <div class="chip"><b id="tClause">-</b><small>first phrase</small></div>
+          <div class="chip"><b id="tBarge">-</b><small>stop when you interrupt</small></div>
+        </div>
+        <div class="net">
+          <span>Voice: <strong id="voice">-</strong></span>
+          <span>Round trip: <strong id="rtt">-</strong> ms</span>
+          <span>Reconnects: <strong id="reconnects">0</strong> (<span id="reconnectMs">-</span> ms)</span>
+          <span>Frames dropped: <strong id="dropped">0</strong></span>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <section class="card talk">
+    <h2>Conversation</h2>
+    <ol id="transcript"><li class="empty">Say hello, or hold something up and ask Echo about it.</li></ol>
+  </section>
+
+  <details class="card">
+    <summary>Under the hood</summary>
+    <div class="hood">
+      <div>
+        <p class="label">Frames picked for each turn</p>
+        <div id="turnFrames"></div>
+      </div>
+      <div>
+        <p class="label">Events &nbsp; <button id="drop" class="ghost" disabled>Drop connection (test)</button></p>
+        <ul id="events"></ul>
+      </div>
+    </div>
+  </details>
+  <footer>Runs fully on this computer: Silero VAD, faster-whisper, Qwen3-VL 2B, Piper.</footer>
+</div>
 
   <script>
     // Binary messages: [type: 1 byte][send time, ms since 1970: float64][payload]
@@ -58,6 +225,22 @@
     let playCtx = null;
     const answers = {};        // turn -> {t0_ms, received_ms, li}
 
+    function setConn(state) {
+      $("conn").textContent = state;
+      $("connDot").className = "dot " + state;
+    }
+
+    function addTalk(className, text) {
+      const empty = $("transcript").querySelector(".empty");
+      if (empty) empty.remove();
+      const li = document.createElement("li");
+      li.className = className;
+      li.textContent = text;
+      $("transcript").appendChild(li);
+      $("transcript").scrollTop = $("transcript").scrollHeight;
+      return li;
+    }
+
     function addEvent(text) {
       const li = document.createElement("li");
       li.textContent = new Date().toLocaleTimeString() + "  " + text;
@@ -81,7 +264,7 @@
     // ------------------------------------------------ connection ----
 
     function connect() {
-      $("conn").textContent = "connecting";
+      setConn("connecting");
       ws = new WebSocket("ws://localhost:8000/ws");
       ws.binaryType = "arraybuffer";
 
@@ -96,13 +279,13 @@
         closedAt = null;
         retry = 0;
         lastPongAt = performance.now();
-        $("conn").textContent = "open";
+        setConn("open");
         ws.send(JSON.stringify({ type: "hello", reconnects, reconnect_ms: lastReconnectMs }));
       };
 
       ws.onclose = () => {
         if (closedAt === null) closedAt = performance.now();
-        $("conn").textContent = "reconnecting";
+        setConn("reconnecting");
         const delay = RECONNECT_DELAYS_MS[Math.min(retry, RECONNECT_DELAYS_MS.length - 1)];
         retry += 1;
         setTimeout(connect, delay);
@@ -137,44 +320,51 @@
         $("rtt").textContent = rttMs;
       } else if (msg.type === "speech_start") {
         $("voice").textContent = "speaking";
+        setMode("listening");
         addEvent("speech_start (turn " + msg.turn + ")");
       } else if (msg.type === "speech_end") {
         $("voice").textContent = "silent";
+        setMode("thinking");
         addEvent("speech_end (" + msg.duration_ms + " ms of speech)");
       } else if (msg.type === "speech_discarded") {
         $("voice").textContent = "silent";
         $("live").textContent = "";
+        setMode("ready");
         addEvent("ignored a " + msg.duration_ms + " ms blip");
       } else if (msg.type === "transcript") {
         if (msg.final) {
           lastFinalTurn = Math.max(lastFinalTurn, msg.turn);
           $("live").textContent = "";
-          if (msg.text) {
-            const li = document.createElement("li");
-            li.textContent = msg.text;
-            $("transcript").appendChild(li);
-          }
+          if (msg.text) addTalk("you", msg.text);
         } else if (msg.turn > lastFinalTurn) {
           $("live").textContent = msg.text;
         }
+      } else if (msg.type === "turn_skipped") {
+        if (mode === "thinking") setMode("ready");
+        addEvent("no reply to turn " + msg.turn + " (" + msg.reason + ")");
+      } else if (msg.type === "barge_in") {
+        bargeIn(msg);
       } else if (msg.type === "turn_frames") {
         showTurnFrames(msg);
       } else if (msg.type === "response_start") {
-        const li = document.createElement("li");
-        li.style.color = "darkgreen";
-        li.textContent = "Agent: ";
-        $("transcript").appendChild(li);
+        const li = addTalk("echo", "");
         answers[msg.turn] = { t0_ms: msg.t0_ms, received_ms: null, li };
       } else if (msg.type === "reply_text") {
-        if (answers[msg.turn]) answers[msg.turn].li.textContent += msg.text;
+        if (answers[msg.turn]) {
+          answers[msg.turn].li.textContent += msg.text;
+          $("transcript").scrollTop = $("transcript").scrollHeight;
+        }
       } else if (msg.type === "response_done") {
         // Show the final spoken reply (the server may have trimmed what was streamed).
-        if (answers[msg.turn]) answers[msg.turn].li.textContent = "Agent: " + msg.reply;
+        const answer = answers[msg.turn];
+        if (answer && !answer.cut) answer.li.textContent = msg.reply;
         const t = msg.timings;
-        $("timing").textContent =
-          "speech end decided " + t.end_of_turn_ms + " ms, transcript " + t.stt_final_ms +
-          " ms, first word " + t.vlm_first_token_ms + " ms, first clause " + t.first_clause_ms +
-          " ms, first audio " + t.first_audio_ms + " ms (all after you stopped talking)";
+        const ms = (v) => (v === undefined || v === null ? "-" : v + " ms");
+        $("tFirstAudio").textContent = ms(t.first_audio_ms);
+        $("tFirstAudio").parentElement.classList.toggle("good", t.first_audio_ms < 500);
+        $("tTranscript").textContent = ms(t.stt_final_ms);
+        $("tFirstWord").textContent = ms(t.vlm_first_token_ms);
+        $("tClause").textContent = ms(t.first_clause_ms);
       }
     }
 
@@ -183,6 +373,7 @@
       const view = new DataView(buffer);
       if (view.getUint8(0) !== TYPE_TTS_AUDIO || !player) return;
       const turn = view.getUint32(HEADER_BYTES, true);
+      if (interrupted.has(turn)) return;   // leftover speech of an answer you talked over
       const answer = answers[turn];
       if (answer && answer.received_ms === null) answer.received_ms = Date.now();
       const pcm = new Int16Array(buffer.slice(TTS_HEADER_BYTES));
@@ -191,17 +382,54 @@
       player.port.postMessage({ cmd: "push", turn, samples }, [samples.buffer]);
     }
 
+    // Barge-in: you started talking while Echo was answering. Empty the
+    // speaker queue at once; the worklet confirms when the sound has stopped.
+    const interrupted = new Set();
+    let pendingBargeIn = null;
+    function bargeIn(msg) {
+      interrupted.add(msg.answer_turn);
+      pendingBargeIn = { ...msg, received_ms: Date.now() };
+      if (player) player.port.postMessage({ cmd: "flush" });
+      const answer = answers[msg.answer_turn];
+      if (answer && !answer.cut) {
+        answer.cut = true;
+        const tag = document.createElement("span");
+        tag.className = "cut";
+        tag.textContent = "interrupted";
+        answer.li.appendChild(tag);
+      }
+      addEvent("barge-in: stopped answer " + msg.answer_turn);
+    }
+
     async function startPlayer() {
       playCtx = new AudioContext({ sampleRate: 24000 });
       await playCtx.audioWorklet.addModule("/static/player-worklet.js");
       player = new AudioWorkletNode(playCtx, "player-processor");
-      player.connect(playCtx.destination);
+      // Echo's voice passes through an analyser (no delay) to move the strings.
+      echoAnalyser = playCtx.createAnalyser();
+      echoAnalyser.fftSize = 512;
+      player.connect(echoAnalyser);
+      echoAnalyser.connect(playCtx.destination);
       // The worklet says when an answer starts to sound: report it, so the
       // server can log the time to first audio the user actually hears.
       player.port.onmessage = (event) => {
+        const latencyMs = (playCtx.outputLatency || playCtx.baseLatency || 0) * 1000;
+        if (event.data.event === "flushed") {
+          // The audio thread has stopped playing: report how fast that was.
+          const b = pendingBargeIn;
+          pendingBargeIn = null;
+          if (!b || !isOpen()) return;
+          const now = Date.now();
+          if (event.data.wasPlaying) $("tBarge").textContent = Math.round(now + latencyMs - b.onset_ms) + " ms";
+          ws.send(JSON.stringify({
+            type: "barge_in_done", turn: b.answer_turn, onset_ms: b.onset_ms,
+            received_ms: b.received_ms, stopped_ms: now, heard_stop_ms: now + latencyMs,
+            was_playing: event.data.wasPlaying,
+          }));
+          return;
+        }
         const answer = answers[event.data.turn];
         if (!answer || !isOpen()) return;
-        const latencyMs = (playCtx.outputLatency || playCtx.baseLatency || 0) * 1000;
         ws.send(JSON.stringify({
           type: "playback_started", turn: event.data.turn, t0_ms: answer.t0_ms,
           received_ms: answer.received_ms, played_ms: Date.now() + latencyMs,
@@ -222,13 +450,108 @@
       for (const src of msg.images) {
         const img = document.createElement("img");
         img.src = src;
-        img.width = 224;
-        img.style.marginRight = "6px";
         box.appendChild(img);
       }
       $("turnFrames").prepend(box);
       while ($("turnFrames").children.length > 5) $("turnFrames").lastChild.remove();
     }
+
+
+    // --------------------------------------------- echo strings ----
+    // Vertical strings that ripple with the sound: olive while you speak,
+    // rust while Echo speaks, a soft breath in between. Drawn from
+    // AnalyserNode levels on the page only, so they cost the audio nothing.
+    let micAnalyser = null;
+    let echoAnalyser = null;
+    let mode = "idle";              // idle, ready, listening, thinking, speaking
+    let lastEchoSound = 0;
+    const STATE_TEXT = {
+      idle: "Ready when you are", ready: "Your turn, I'm listening",
+      listening: "Listening…", thinking: "Thinking…", speaking: "Echo is speaking",
+    };
+    function setMode(m) {
+      mode = m;
+      $("stateText").textContent = STATE_TEXT[m];
+    }
+
+    const canvas = $("strings");
+    const g = canvas.getContext("2d");
+    const STRINGS = 44;
+    const COLORS = { rest: [91, 58, 46], you: [107, 142, 90], echo: [184, 94, 46] };
+    const level = { you: 0, echo: 0 };
+    const seeds = Array.from({ length: STRINGS }, (_, i) => ({
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.6 + Math.random() * 0.8,
+      freq: 2 + Math.random() * 3,
+      reach: 0.6 + Math.random() * 0.8,
+    }));
+    const buf = new Float32Array(512);
+
+    function rms(analyser) {
+      if (!analyser) return 0;
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      return Math.sqrt(sum / buf.length);
+    }
+
+    function resize() {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = canvas.clientWidth * ratio;
+      canvas.height = canvas.clientHeight * ratio;
+      g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function draw(now) {
+      const t = now / 1000;
+      // Smooth levels: quick to rise, slower to fall, like a string settling.
+      for (const [who, analyser] of [["you", micAnalyser], ["echo", echoAnalyser]]) {
+        const target = Math.min(1, rms(analyser) * 7);
+        level[who] += (target - level[who]) * (target > level[who] ? 0.35 : 0.06);
+      }
+      if (level.echo > 0.04) {
+        lastEchoSound = now;
+        if (mode !== "speaking" && mode !== "listening") setMode("speaking");
+      } else if (mode === "speaking" && now - lastEchoSound > 700) {
+        setMode("ready");
+      }
+
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      g.clearRect(0, 0, w, h);
+      const span = Math.min(w * 0.7, 420);
+      const left = (w - span) / 2;
+      const gap = span / (STRINGS - 1);
+      const loud = Math.max(level.you, level.echo);
+      const thinking = mode === "thinking" ? 0.12 + 0.06 * Math.sin(t * 5) : 0;
+      const energy = Math.max(loud, thinking, 0.025);   // never quite still
+      const who = level.echo > level.you ? COLORS.echo : COLORS.you;
+      const mix = Math.min(1, loud * 2.2);
+      const color = COLORS.rest.map((c, i) => Math.round(c + (who[i] - c) * mix));
+      g.strokeStyle = `rgb(${color.join(",")})`;
+      g.lineWidth = 1.4;
+
+      for (let i = 0; i < STRINGS; i++) {
+        const s = seeds[i];
+        const x0 = left + i * gap;
+        // Strings near the middle move the most, like the waveform's centre.
+        const centre = 1 - Math.abs(i / (STRINGS - 1) - 0.5) * 1.4;
+        const amp = energy * h * 0.2 * s.reach * Math.max(0.15, centre);
+        g.beginPath();
+        for (let y = 0; y <= h; y += 6) {
+          const v = y / h;
+          const env = Math.exp(-Math.pow((v - 0.5) / 0.2, 2));   // bulge in the middle
+          const dx = amp * env * (
+            Math.sin(v * s.freq * Math.PI * 2 + t * s.speed * 3 + s.phase) +
+            0.5 * Math.sin(v * 13 + t * 4.3 + s.phase * 2));
+          if (y === 0) g.moveTo(x0 + dx, y); else g.lineTo(x0 + dx, y);
+        }
+        g.stroke();
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
 
     // --------------------------------------------- capture ----
 
@@ -239,6 +562,10 @@
       const source = audioCtx.createMediaStreamSource(stream);
       const worklet = new AudioWorkletNode(audioCtx, "pcm-processor");
       source.connect(worklet);
+      // A side branch for the strings: it only reads the levels.
+      micAnalyser = audioCtx.createAnalyser();
+      micAnalyser.fftSize = 512;
+      source.connect(micAnalyser);
       worklet.connect(audioCtx.destination); // outputs silence; keeps it running
       // Each message is 512 samples of 16-bit PCM (32 ms). While the
       // connection is down, audio is skipped: old speech is no use later.
@@ -277,17 +604,19 @@
           video: { width: 640 },
         });
       } catch (err) {
-        $("status").textContent = "Could not get camera/mic: " + err.message;
+        $("status").textContent = "Could not get the camera or microphone: " + err.message;
         $("start").disabled = false;
         return;
       }
       preview.srcObject = stream;
+      $("overlay").classList.add("hidden");
+      setMode("ready");
       await startPlayer();
       connect();
       await startAudio(stream);
       startFrames();
       $("drop").disabled = false;
-      $("status").textContent = "Streaming microphone audio and camera frames.";
+      addEvent("streaming microphone audio and camera frames");
     });
 
     // Test button: close the connection on purpose to watch it reconnect.

@@ -72,6 +72,7 @@ async def load_vlm():
     # A plain subprocess: uvicorn --reload on Windows uses an event loop that
     # cannot start asyncio subprocesses.
     _process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT)
+    _die_with_us(_process)
     async with httpx.AsyncClient(timeout=120) as client:
         while True:
             if _process.poll() is not None:
@@ -92,6 +93,57 @@ async def load_vlm():
     available = True
     log_event("vlm_ready", model=VLM_MODEL, load_ms=loaded_ms,
               warmup_ms=round((time.monotonic() - warm) * 1000))
+
+
+_job = None
+
+
+def _die_with_us(process):
+    """Make Windows end llama-server as soon as this Python process ends.
+
+    uvicorn --reload kills the old worker without running its shutdown code,
+    so llama-server would live on, holding 2.3 GB of the 6 GB card while the
+    new worker loads. Windows then moves the new models' memory to system RAM
+    and the voice gets about 6 times slower. A job object with
+    KILL_ON_JOB_CLOSE ties the child's life to ours.
+    """
+    global _job
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in
+                    ("Reads", "Writes", "Others", "ReadBytes", "WriteBytes", "OtherBytes")]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [("Basic", BasicLimits), ("Io", IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    job = kernel32.CreateJobObjectW(None, None)
+    limits = ExtendedLimits()
+    limits.Basic.LimitFlags = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel32.SetInformationJobObject(wintypes.HANDLE(job), 9,   # JobObjectExtendedLimitInformation
+                                     ctypes.byref(limits), ctypes.sizeof(limits))
+    handle = kernel32.OpenProcess(0x0101, False, process.pid)   # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+    ok = kernel32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(handle))
+    kernel32.CloseHandle(wintypes.HANDLE(handle))
+    if ok:
+        _job = job   # keep the handle open: closing it (our exit) ends llama-server
+    else:
+        log_event("vlm_job_object_failed", error=ctypes.get_last_error())
 
 
 async def stop_vlm():
@@ -140,3 +192,20 @@ async def stream_reply(client: httpx.AsyncClient, messages: list):
             piece = choices[0].get("delta", {}).get("content")
             if piece:
                 yield piece
+
+
+async def prefill(client: httpx.AsyncClient, messages: list) -> int:
+    """Make the model read `messages` now, without answering, so its memory
+    (KV cache) already holds them when the real question comes.
+
+    Used for the camera pictures while the user is finishing a sentence: with
+    the pictures already read, the first word comes in about 30 ms instead of
+    about 150 ms. Returns how long the reading took, in ms.
+    """
+    body = {"messages": messages, "stream": False, "max_tokens": 1,
+            "cache_prompt": True, **VLM_SAMPLING}
+    started = time.monotonic()
+    response = await client.post(f"{VLM_URL}/v1/chat/completions", json=body,
+                                 timeout=httpx.Timeout(10, read=8))
+    response.raise_for_status()
+    return round((time.monotonic() - started) * 1000)

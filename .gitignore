@@ -5,3 +5,4 @@ logs/
 __pycache__/
 bench/data/
 tools/
+bench/voice_samples/

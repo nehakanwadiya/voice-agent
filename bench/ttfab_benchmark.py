@@ -223,7 +223,7 @@ async def main():
         p50, p90 = summarise([r.get(key) for r in runs])
         lines.append(f"| {label} | {p50} | {p90} |")
     tts = summarise([r.get("tts_first_synth_ms") for r in runs])
-    lines += ["", f"First Kokoro synthesis took p50 {tts[0]} / p90 {tts[1]} ms.", "",
+    lines += ["", f"First voice synthesis took p50 {tts[0]} / p90 {tts[1]} ms.", "",
               f"## Visual-verbal accuracy: {accuracy}%", "",
               "| Test | Correct | Example answer |", "|---|---|---|"]
     for name, _, _ in CASES:
