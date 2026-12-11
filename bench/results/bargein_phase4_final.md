@@ -4,8 +4,8 @@
 
 | Stage | p50 | p90 | max |
 |---|---|---|---|
-| Voice detector fired | 35 | 59 | 84 |
-| Stop message at the page | 76 | 97 | 106 |
+| Voice detector fired | 53 | 74 | 88 |
+| Stop message at the page | 70 | 105 | 124 |
 
 Under 150 ms: 20/20. Speech packets that leaked after the stop: 0. Failed runs: 0.
 

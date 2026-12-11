@@ -23,7 +23,9 @@ MIN_SPEECH_MS = 250        # shorter turns are blips (clicks, breaths): ignored
 PREROLL_FRAMES = 10         # keep 320 ms from just before speech_start
 
 # Speech to text
-WHISPER_MODEL = "small.en"
+# base.en: 0.10 s per question vs 0.22 s for small.en, same text on clean speech,
+# 4 of 32 differ with loud noise (5 dB). WHISPER_MODEL=small.en for the careful one.
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "base.en")
 PARTIAL_EVERY_SAMPLES = SAMPLE_RATE   # live text after each 1 s of speech
 
 # Visual buffering (Phase 2)

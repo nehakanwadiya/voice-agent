@@ -267,13 +267,27 @@ class Responder:
         reply_parts = []
         spoken = []                 # the clauses actually spoken (the reply we keep)
 
-        async def send(message):
-            """To the page, but only once the turn is confirmed."""
+        # Everything for the page goes through an outbox. A speculative answer
+        # (gate given) fills it while the turn is not yet confirmed: the model
+        # and the voice keep working, and the page gets it all, in order, the
+        # moment the gate opens.
+        outbox = asyncio.Queue()
+
+        async def forward():
             if gate is not None and not gate.is_set():
                 await gate.wait()
                 marks["end_of_turn_ms"] = ms_since_t0()
-            await self.out.put(message)
+            while (message := await outbox.get()) is not None:
+                await self.out.put(message)
+                if isinstance(message, bytes) and "first_audio_ms" not in marks:
+                    # TTFAB: the first audio byte is handed to the sender.
+                    marks["first_audio_ms"] = ms_since_t0()
+                    log_event("first_audio", turn=turn, ttfab_ms=marks["first_audio_ms"])
 
+        async def send(message):
+            outbox.put_nowait(message)
+
+        forwarder = asyncio.create_task(forward())
         await send({"type": "response_start", "turn": turn, "t0_ms": t0_wall * 1000})
 
         async def produce():
@@ -327,20 +341,20 @@ class Responder:
                 self.audio_started = True
                 for i in range(0, len(pcm), CHUNK_SAMPLES):
                     await send(audio_packet(turn, pcm[i:i + CHUNK_SAMPLES].tobytes()))
-                    if "first_audio_ms" not in marks:
-                        # TTFAB: the first audio byte is handed to the sender.
-                        marks["first_audio_ms"] = ms_since_t0()
-                        log_event("first_audio", turn=turn, ttfab_ms=marks["first_audio_ms"])
 
         try:
             await asyncio.gather(produce(), speak())
+            outbox.put_nowait(None)
+            await forwarder          # everything handed to the page
         except asyncio.CancelledError:
+            forwarder.cancel()
             log_event("response_cancelled", turn=turn, after_ms=ms_since_t0())
             heard = gate is None or gate.is_set()
             if spoken and heard:   # remember what was (at least partly) said before the interruption
                 self.history.append((text, " ".join(spoken)))
             raise
         except httpx.HTTPError as err:
+            forwarder.cancel()
             log_event("response_error", turn=turn, error=str(err))
             return
 
