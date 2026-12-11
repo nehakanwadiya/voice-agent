@@ -2,6 +2,8 @@
 
 *Project report, Wipro challenge, December 2026*
 
+**Code:** [github.com/nehakanwadiya/voice-agent](https://github.com/nehakanwadiya/voice-agent)
+
 ## 1. The goal
 
 Build an assistant that watches your camera, listens to your microphone and
@@ -149,5 +151,5 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv\Scripts\python.exe -m uvicorn server:app
 ```
 
-Then open http://localhost:8000 and click **Start talking**. The README explains how
-to rerun every benchmark.
+Then open http://localhost:8000 and click **Start talking**. The README in the
+[GitHub repository](https://github.com/nehakanwadiya/voice-agent) explains how to rerun every benchmark.
