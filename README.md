@@ -107,7 +107,7 @@ Echo checks the computer when it starts and picks the best mode by itself
 |---|---|---|---|
 | NVIDIA GPU, 6 GB or more | Whisper base.en on the GPU | on the GPU | **about 0.3 to 0.4 s** (measured, RTX 3050 laptop) |
 | Apple Silicon Mac (M1 or newer) | Whisper on the CPU | on the GPU (Metal) | not measured; expected around 1 s |
-| Any other laptop or PC, CPU only | Whisper tiny.en on the CPU | on the CPU, smaller pictures | **about 5 s** (measured on a Ryzen 5 with the GPU switched off) |
+| Any other laptop or PC, CPU only | Whisper tiny.en on the CPU | on the CPU, smaller pictures | **about 5 s** (measured on a Ryzen 5 with the GPU switched off, locally and in Docker) |
 
 Answers are the same in every mode (100% on the picture tests in GPU and CPU mode);
 only the speed changes. At least 8 GB of RAM and about 4 GB of free disk are needed.
