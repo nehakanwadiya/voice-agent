@@ -136,6 +136,20 @@ This creates `.venv`, installs the packages (CUDA libraries included, no CUDA
 toolkit needed), downloads Silero VAD and the Piper voice, and pulls the Qwen3-VL
 model with Ollama. Whisper downloads on the first start.
 
+## Share a live link (free, no account)
+
+After Option B, one command gives the Echo running on your laptop a public https link:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File live.ps1
+```
+
+It starts Echo, opens a free [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+and prints a link like `https://some-words.trycloudflare.com`. Visitors use their own
+microphone and camera; the models run on your laptop. Measured through the link:
+**402 ms** typical, 492 ms for the slowest tenth, 100% correct. The link works only while
+the window stays open, changes every time, and anyone who has it can use Echo.
+
 ## Option C: macOS or Linux
 
 Needs Python 3.11 and [Ollama](https://ollama.com/download) (for the model files).

@@ -127,7 +127,9 @@ async def load_vlm():
         loaded_ms = round((time.monotonic() - started) * 1000)
         warm = time.monotonic()
         messages = build_messages("You are a helpful assistant.", [], "Say hi.", [warmup_jpeg()])
-        async for _ in stream_reply(client, messages):
+        # The first picture after a reboot can take about 2 minutes on the GPU
+        # (one-time CUDA setup); later ones take well under a second.
+        async for _ in stream_reply(client, messages, read_timeout=600):
             pass
     available = True
     log_event("vlm_ready", model=VLM_MODEL, device=accelerator(), port=port, load_ms=loaded_ms,
@@ -242,12 +244,12 @@ def build_messages(system: str, history: list, text: str, images: list) -> list:
     return messages
 
 
-async def stream_reply(client: httpx.AsyncClient, messages: list):
+async def stream_reply(client: httpx.AsyncClient, messages: list, read_timeout: float = 8):
     """Yield the answer piece by piece as the model writes it."""
     body = {"messages": messages, "stream": True, "max_tokens": VLM_MAX_TOKENS,
             "cache_prompt": True, **VLM_SAMPLING}
     # Give up if the model goes silent for 8 s (better an error than a hang).
-    timeout = httpx.Timeout(10, read=8)
+    timeout = httpx.Timeout(10, read=read_timeout)
     async with client.stream("POST", f"{_url}/v1/chat/completions", json=body, timeout=timeout) as response:
         response.raise_for_status()
         async for line in response.aiter_lines():

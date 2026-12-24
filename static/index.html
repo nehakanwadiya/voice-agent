@@ -314,7 +314,7 @@
 
     function connect() {
       setConn("connecting");
-      ws = new WebSocket("ws://localhost:8000/ws");
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);   // works on localhost and through a public https link
       ws.binaryType = "arraybuffer";
 
       ws.onopen = () => {
