@@ -2,8 +2,8 @@
 
 **Talk to it, show it things, interrupt it. Echo answers out loud in about a third of a second, running entirely on one laptop with free, open-source models.**
 
-![Echo's page during a conversation](docs/screenshot.png)
-<sub>The page during a conversation (example content). Burgundy is you, olive green is Echo, and the timings of the last answer are on the right.</sub>
+![Echo answering a question about the camera picture](docs/screenshot.png)
+<sub>A real run: the camera shows a test picture, a recorded voice asks the question, and Echo's answer and timings are live from that run (407 ms to first sound). Burgundy is you, olive green is Echo.</sub>
 
 ---
 
