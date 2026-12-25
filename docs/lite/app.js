@@ -106,21 +106,22 @@ function addLine(who, text) {
 }
 
 // -------------------------------------------------------------- speech ----
-// The browser's own voice: no download and it starts at once. A local voice is
-// preferred so nothing goes over the network.
+// The browser's own voice: no download and it starts at once. Only voices that
+// run on this computer (localService) are used, because some browser voices are
+// made online, which would send the answer text out. With no on-device voice,
+// Echo Lite answers in text only.
 let voice = null;
 function pickVoice() {
-  const all = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
-  voice = all.find((v) => v.localService && /aria|jenny|zira|samantha|natural/i.test(v.name))
-       || all.find((v) => v.localService) || all[0] || null;
+  const local = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith("en"));
+  voice = local.find((v) => /aria|jenny|zira|samantha|natural/i.test(v.name)) || local[0] || null;
 }
 if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 
 let pending = 0;
 function speak(text) {
-  if (!("speechSynthesis" in window) || !text.trim()) return;
+  if (!("speechSynthesis" in window) || !voice || !text.trim()) return;
   const u = new SpeechSynthesisUtterance(text);
-  if (voice) u.voice = voice;
+  u.voice = voice;
   u.rate = 1.05;
   pending++; speaking = true;
   u.onstart = () => {
@@ -194,7 +195,7 @@ worker.onmessage = ({ data }) => {
     $("loader").classList.add("hidden");
     $("talk").disabled = false; $("question").disabled = false; $("send").disabled = false;
     setState("Ready");
-    say("");
+    say(voice ? "" : "No voice on this computer, so answers are shown as text only.");
     show();
   } else if (data.type === "transcript") {
     turn.transcript = performance.now() - turn.t0;
