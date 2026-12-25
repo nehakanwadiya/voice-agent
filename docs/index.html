@@ -118,7 +118,7 @@
   <section class="card intro">
     <div>
       <p><b>Echo</b> is a real-time voice and vision assistant: you talk, it looks through the camera and answers out loud. This page is a <b>lighter version</b> that runs entirely in your browser, so it works without a server.</p>
-      <p class="note">It uses much smaller models (a 256M vision model instead of 2B) and your browser's own voice, so answers are simpler and the speed depends on your computer. The numbers on the right are the full Echo, measured on a laptop GPU. <a href="https://github.com/nehakanwadiya/voice-agent">Code, results and how it works on GitHub</a>.</p>
+      <p class="note">It uses much smaller models (a 500M vision model instead of 2B) and your browser's own voice, so answers are short and simple, it can get details wrong, and the speed depends on your computer. It is best at plain questions about what the camera sees, like a colour, an object or whether you wear glasses. The numbers on the right are the full Echo, measured on a laptop GPU. <a href="https://github.com/nehakanwadiya/voice-agent">Code, results and how it works on GitHub</a>.</p>
     </div>
     <div class="full">
       <div><b>319 ms</b><small>to first sound</small></div>
@@ -151,7 +151,7 @@
           <p id="stateText">Not loaded yet</p>
           <div class="loader" id="loader">
             <button class="main" id="load">Load Echo Lite</button>
-            <p>Downloads about 280 MB of models once, then they are cached. Best on Wi-Fi, in Chrome or Edge on a computer.</p>
+            <p>Downloads about 450 MB of models once, then they are cached. Best on Wi-Fi, in Chrome or Edge on a computer.</p>
             <div class="track"><div id="bar"></div></div>
           </div>
           <button class="main" id="talk" disabled>Start talking</button>
@@ -190,7 +190,7 @@
     <a class="btn" id="demoLink" href="#">Request a live demo</a>
   </section>
 
-  <footer>Echo Lite runs SmolVLM-256M and Whisper tiny.en with Transformers.js and WebGPU, and speaks with your browser's voice. Built with the assistance of <a href="https://claude.com/claude-code">Claude Code</a>.</footer>
+  <footer>Echo Lite runs SmolVLM-500M and Moonshine tiny with Transformers.js and WebGPU, and speaks with your browser's voice. Built with the assistance of <a href="https://claude.com/claude-code">Claude Code</a>.</footer>
 </div>
 <script type="module" src="lite/app.js"></script>
 </body>

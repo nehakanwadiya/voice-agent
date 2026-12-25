@@ -9,8 +9,34 @@ import {
 
 env.allowLocalModels = false;
 
-const VISION_MODEL = "HuggingFaceTB/SmolVLM-256M-Instruct";   // sees and answers
-const SPEECH_MODEL = "onnx-community/whisper-tiny.en";        // speech to text
+const VISION_MODEL = "HuggingFaceTB/SmolVLM-500M-Instruct";   // sees and answers
+const SPEECH_MODEL = "onnx-community/moonshine-tiny-ONNX";     // speech to text
+
+// Instructions for the vision model. Tested on small talk and camera-style pictures:
+// without them it describes the picture even when you just say hello.
+const SYSTEM = "You are Echo, a friendly voice assistant. You can see the user through their camera. " +
+  "Answer in one short sentence. If the user greets you or chats, reply like a friend, for example " +
+  "\"Hi! How can I help?\", and do not describe the picture. Only talk about the picture when asked about it. " +
+  "The person in the picture is the user, so call them \"you\". Never say man, woman, he or she.";
+
+// A small model can still slip, so words that guess a person's gender are
+// rewritten before they are shown or spoken.
+const NEUTRAL = [
+  [/\b(a|the|this|that) (man|woman|boy|girl|lady|guy|gentleman)\b/gi, "$1 person"],
+  [/\b(men|women|boys|girls|ladies|guys)\b/gi, "people"],
+  [/\b(man|woman|boy|girl|lady|guy)\b/gi, "person"],
+  [/\b(he|she) is\b/gi, "they are"], [/\b(he|she) was\b/gi, "they were"], [/\b(he|she) has\b/gi, "they have"],
+  [/\b(he|she)'s\b/gi, "they're"], [/\b(he|she)\b/gi, "they"], [/\b(his|her)\b/gi, "their"], [/\bhim\b/gi, "them"],
+  [/\bthey (is)\b/gi, "they are"], [/\bthey (was)\b/gi, "they were"], [/\bthey (has)\b/gi, "they have"],
+];
+function neutral(text) {
+  let t = text;
+  for (const [re, to] of NEUTRAL) t = t.replace(re, (m, ...g) => {
+    const out = to.replace("$1", g[0]);
+    return m[0] === m[0].toUpperCase() ? out[0].toUpperCase() + out.slice(1) : out;
+  });
+  return t;
+}
 
 let processor, vision, speech;
 let step = "";
@@ -44,7 +70,7 @@ async function load({ f16 }) {
   speech = await pipeline("automatic-speech-recognition", SPEECH_MODEL, {
     // The encoder runs on the GPU; the small word-by-word decoder is faster on the CPU.
     device: { encoder_model: "webgpu", decoder_model_merged: "wasm" },
-    dtype: { encoder_model: "fp32", decoder_model_merged: "q8" },
+    dtype: { encoder_model: "fp32", decoder_model_merged: "q8" },   // about 0.2 s for a short question
     progress_callback: onProgress,
   });
   step = "vision model";
@@ -66,10 +92,10 @@ async function load({ f16 }) {
 }
 
 async function answer({ question, image = null, warmup = false }) {
-  const messages = [{
-    role: "user",
-    content: [{ type: "image" }, { type: "text", text: `${question} Answer in one short sentence.` }],
-  }];
+  const messages = [
+    { role: "system", content: [{ type: "text", text: SYSTEM }] },
+    { role: "user", content: [{ type: "image" }, { type: "text", text: question }] },
+  ];
   const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
   const tp = performance.now();
   let inputs;
@@ -82,14 +108,23 @@ async function answer({ question, image = null, warmup = false }) {
   }
   const tg = performance.now(); let first = 0;
   stopper.reset();
+  // Send cleaned text, holding back the last word until the next one arrives,
+  // so "she is" can become "they are" before anything is shown.
+  let raw = "", sent = "";
+  const flush = (all) => {
+    const clean = neutral(raw);
+    const upto = all ? clean.length : clean.search(/\s\S*$/);
+    if (upto > sent.length) { const piece = clean.slice(sent.length, upto); sent = clean.slice(0, upto); if (!warmup) postMessage({ type: "token", text: piece }); }
+  };
   const streamer = new TextStreamer(processor.tokenizer, {
     skip_prompt: true, skip_special_tokens: true,
-    callback_function: (text) => { if (!first) first = performance.now(); if (!warmup) postMessage({ type: "token", text }); },
+    callback_function: (text) => { if (!first) first = performance.now(); raw += text; flush(false); },
   });
   await vision.generate({
     ...inputs, max_new_tokens: warmup ? 2 : 60, do_sample: false,
     repetition_penalty: 1.1, streamer, stopping_criteria: stopper,
   });
+  if (!stopper.interrupted) flush(true);
   postMessage({ type: "debug", prep: tg - tp, firstToken: first - tg, total: performance.now() - tg, tokens: inputs.input_ids.dims[1] });
 }
 
