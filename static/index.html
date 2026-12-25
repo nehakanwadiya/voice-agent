@@ -12,16 +12,16 @@
       src: url("/static/fonts/dm-sans-latin.woff2") format("woff2");
     }
     :root {
-      /* Light and calm: blue for you, green for Echo. */
-      --bg:     #FFFFF0;   /* ivory white */
-      --card:   #FFFFFF;
-      --ink:    #0F172A;   /* text */
-      --muted:  #64748B;
-      --line:   #ECEADF;
-      --blue:   #2563EB;   /* you, buttons */
-      --blue-soft: #EFF4FF;
-      --green:  #10B981;   /* Echo, good timings */
-      --green-soft: #ECFDF5;
+      /* Cream background, burgundy for you, olive green for Echo. */
+      --bg:     #EEE7DA;   /* cream beige */
+      --card:   #FBF8F2;
+      --ink:    #2B2420;   /* text */
+      --muted:  #7A6F66;
+      --line:   #E2D9C8;
+      --burgundy: #7A1F2B; /* you, buttons */
+      --burgundy-soft: #F4E8E6;
+      --olive:  #556B2F;   /* Echo, good timings */
+      --olive-soft: #ECEEDF;
       --amber:  #D97706;   /* warnings */
       --sans: "DM Sans", "Segoe UI", system-ui, sans-serif;
     }
@@ -34,13 +34,13 @@
     .page { max-width: 1180px; margin: 0 auto; padding: 28px 32px 48px; }
 
     header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 14px; }
     .logo {
-      width: 36px; height: 36px; border-radius: 10px; background: var(--blue);
+      width: 52px; height: 52px; border-radius: 14px; background: var(--burgundy);
       display: grid; place-items: center; color: #fff;
     }
-    h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; margin: 0; line-height: 1.1; }
-    .tagline { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    h1 { font-size: 38px; font-weight: 700; letter-spacing: -0.5px; margin: 0; line-height: 1.1; }
+    .tagline { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
     .pill {
       display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
       border: 1px solid var(--line); border-radius: 999px; background: var(--card);
@@ -48,7 +48,7 @@
     }
     .pill strong { color: var(--ink); font-weight: 600; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #CBD5E1; }
-    .dot.open { background: var(--green); }
+    .dot.open { background: var(--olive); }
     .dot.reconnecting, .dot.connecting { background: var(--amber); }
 
     .stage { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; margin-top: 24px; align-items: start; }
@@ -82,10 +82,10 @@
     .start-overlay p { margin: 0; font-size: 14px; color: var(--muted); }
     button {
       font-family: var(--sans); font-size: 15px; font-weight: 600; cursor: pointer;
-      border-radius: 10px; padding: 12px 26px; border: none; color: #fff; background: var(--blue);
+      border-radius: 10px; padding: 12px 26px; border: none; color: #fff; background: var(--burgundy);
       transition: background 0.15s, opacity 0.2s;
     }
-    button:hover:not(:disabled) { background: #1D4ED8; }
+    button:hover:not(:disabled) { background: #5E1520; }
     button:disabled { opacity: 0.5; cursor: default; }
     button.ghost {
       background: transparent; color: var(--ink); border: 1px solid var(--line);
@@ -97,17 +97,17 @@
     /* Right column */
     .side { display: flex; flex-direction: column; gap: 20px; }
     .camera { padding: 10px; }
-    #preview { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #F4F2E8; transform: scaleX(-1); }
+    #preview { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #E7DFD0; transform: scaleX(-1); }
     .label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
     .metrics { padding: 18px 20px; }
     .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .chip { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
     .chip b { display: block; font-size: 20px; font-weight: 700; line-height: 1.2; letter-spacing: -0.3px; }
     .chip small { font-size: 12px; color: var(--muted); }
-    .chip.main { grid-column: span 2; background: var(--blue-soft); }
-    .chip.main b { font-size: 28px; color: var(--blue); }
-    .chip.main.good { background: var(--green-soft); }
-    .chip.main.good b { color: #047857; }
+    .chip.main { grid-column: span 2; background: var(--burgundy-soft); }
+    .chip.main b { font-size: 28px; color: var(--burgundy); }
+    .chip.main.good { background: var(--olive-soft); }
+    .chip.main.good b { color: #435624; }
     .net { margin-top: 14px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
     .net strong { font-weight: 600; color: var(--ink); }
 
@@ -116,9 +116,9 @@
     .talk h2 { font-size: 17px; font-weight: 600; margin: 0 0 14px; }
     #transcript { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; }
     #transcript li { max-width: 78%; padding: 9px 14px; border-radius: 14px; }
-    #transcript li.you { align-self: flex-end; color: #fff; background: var(--blue); border-bottom-right-radius: 4px; }
-    #transcript li.echo { align-self: flex-start; background: var(--green-soft); border-bottom-left-radius: 4px; }
-    #transcript li.echo::before { content: "Echo"; display: block; font-weight: 700; font-size: 12px; color: #047857; }
+    #transcript li.you { align-self: flex-end; color: #fff; background: var(--burgundy); border-bottom-right-radius: 4px; }
+    #transcript li.echo { align-self: flex-start; background: var(--olive-soft); border-bottom-left-radius: 4px; }
+    #transcript li.echo::before { content: "Echo"; display: block; font-weight: 700; font-size: 12px; color: #435624; }
     #transcript li .cut { font-size: 11px; font-weight: 600; color: var(--amber); margin-left: 6px; }
     .empty { color: var(--muted); }
 
@@ -140,7 +140,7 @@
   <header>
     <div class="brand">
       <span class="logo" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
       </span>
       <div>
         <h1>Echo</h1>
@@ -161,8 +161,8 @@
       <div class="state">
         <span id="stateText">Ready when you are</span>
         <span class="legend">
-          <span style="--c: var(--blue)">You</span>
-          <span style="--c: var(--green)">Echo</span>
+          <span style="--c: var(--burgundy)">You</span>
+          <span style="--c: var(--olive)">Echo</span>
         </span>
       </div>
       <div class="start-overlay" id="overlay">
@@ -495,7 +495,7 @@
     const canvas = $("strings");
     const g = canvas.getContext("2d");
     const STRINGS = 44;
-    const COLORS = { rest: [203, 213, 225], you: [37, 99, 235], echo: [16, 185, 129] };
+    const COLORS = { rest: [205, 195, 178], you: [122, 31, 43], echo: [85, 107, 47] };
     const level = { you: 0, echo: 0 };
     const seeds = Array.from({ length: STRINGS }, (_, i) => ({
       phase: Math.random() * Math.PI * 2,
